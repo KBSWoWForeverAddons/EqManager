@@ -563,6 +563,22 @@ function EqManagerEngine:OnEquipmentChanged(slotId, hasItem)
     self:RunAutoUpdate(slotId)
 end
 
+local function IsTwoHandWeapon(link)
+    if type(link) ~= "string" then return false end
+    local instantFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if instantFn then
+        local _, _, _, equipLoc = instantFn(link)
+        if equipLoc then
+            return equipLoc == "INVTYPE_2HWEAPON"
+        end
+    end
+    if EqManager.API and EqManager.API.GetItemInfo then
+        local _, _, _, _, _, _, _, _, equipLoc = EqManager.API.GetItemInfo(link)
+        return equipLoc == "INVTYPE_2HWEAPON"
+    end
+    return false
+end
+
 function EqManagerEngine:RunAutoUpdate(slotId)
     local condition = EqManager.Options.AutoUpdateCondition or "CHARACTER"
     if condition == "DISABLED" then return end
@@ -581,12 +597,13 @@ function EqManagerEngine:RunAutoUpdate(slotId)
     -- "ALWAYS" falls through to execute update logic
 
     -- 1. Identify Which Set Should be Updated
-    -- Priority: Active Partial Set covering this slot > BaseFullSet
+    -- Priority: Active Partial Set covering this slot > CurrentSet (if full) > BaseFullSet
     local targetSet = nil
     local targetSetName = nil
 
     local activePartials = EqManager.Data:GetActivePartialSets()
-    for _, partialName in ipairs(activePartials) do
+    for i = #activePartials, 1, -1 do
+        local partialName = activePartials[i]
         local pSet = EqManager.Data:GetSet(partialName)
         if pSet and pSet.slots[slotId] then
             targetSet = pSet
@@ -606,9 +623,29 @@ function EqManagerEngine:RunAutoUpdate(slotId)
         end
     end
 
+    if not targetSet then
+        local baseSetName = EqManager.Data.db.BaseFullSet
+        if baseSetName then
+            local baseSet = EqManager.Data:GetSet(baseSetName)
+            if baseSet and not baseSet.isPartial then
+                targetSet = baseSet
+                targetSetName = baseSetName
+            end
+        end
+    end
+
     if not targetSet then return end
 
     local link = GetInventoryItemLink("player", slotId)
+    if not targetSet.isPartial and slotId == 17 and link == nil then
+        for _, partialName in ipairs(activePartials) do
+            local pSet = EqManager.Data:GetSet(partialName)
+            if pSet and pSet.slots[16] and IsTwoHandWeapon(GetInventoryItemLink("player", 16)) then
+                return
+            end
+        end
+    end
+
     local newItem = link or "EMPTY"
 
     -- 2. Update the target set

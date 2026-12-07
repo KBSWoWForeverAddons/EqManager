@@ -295,6 +295,49 @@ function EqManagerPaperDoll:PromptSaveSet(isPartial)
     end
 end
 
+local function IsEmptySlotValue(item)
+    return not item or item == "" or item == "EMPTY" or item == "VALUE_NONE" or item == "$NONE"
+end
+
+local function ItemsMatch(itemA, itemB)
+    if itemA == itemB then return true end
+    local emptyA = IsEmptySlotValue(itemA)
+    local emptyB = IsEmptySlotValue(itemB)
+    if emptyA or emptyB then
+        return emptyA and emptyB
+    end
+
+    local idA = type(itemA) == "string" and itemA:match("item:(%d+)")
+    local idB = type(itemB) == "string" and itemB:match("item:(%d+)")
+    if idA and idB and idA == idB then
+        return true
+    end
+
+    local nameA = type(itemA) == "string" and itemA:match("%[(.-)%]")
+    local nameB = type(itemB) == "string" and itemB:match("%[(.-)%]")
+    if nameA and nameB and nameA == nameB then
+        return true
+    end
+
+    return false
+end
+
+local function IsTwoHandWeapon(link)
+    if type(link) ~= "string" then return false end
+    local instantFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if instantFn then
+        local _, _, _, equipLoc = instantFn(link)
+        if equipLoc then
+            return equipLoc == "INVTYPE_2HWEAPON"
+        end
+    end
+    if EqManager.API and EqManager.API.GetItemInfo then
+        local _, _, _, _, _, _, _, _, equipLoc = EqManager.API.GetItemInfo(link)
+        return equipLoc == "INVTYPE_2HWEAPON"
+    end
+    return false
+end
+
 function EqManagerPaperDoll:SaveCurrentEquipmentAsSet(name, forcePartial)
     local slotsCount = 19
     local items = {}
@@ -311,6 +354,21 @@ function EqManagerPaperDoll:SaveCurrentEquipmentAsSet(name, forcePartial)
     end
     
     if not isNewForcedPartial then
+        local partialSlotItems = nil
+        if not partialState and existingSet and existingSet.slots then
+            partialSlotItems = {}
+            local activePartials = EqManager.Data:GetActivePartialSets()
+            for _, partialName in ipairs(activePartials) do
+                local pSet = EqManager.Data:GetSet(partialName)
+                if pSet and pSet.slots then
+                    for slotId, pItem in pairs(pSet.slots) do
+                        partialSlotItems[slotId] = pItem
+                    end
+                end
+            end
+        end
+
+        local protectedMainHand2H = false
         for i=1, slotsCount do
             local shouldSave = true
             if partialState then
@@ -325,13 +383,30 @@ function EqManagerPaperDoll:SaveCurrentEquipmentAsSet(name, forcePartial)
             if shouldSave then
                 local link = GetInventoryItemLink("player", i)
                 local newItem = link or "EMPTY"
-                items[i] = newItem
-                
-                -- Check for changes if set already exists
-                if existingSet and existingSet.slots then
-                    local oldItem = existingSet.slots[i] or "EMPTY"
-                    if oldItem ~= newItem then
-                        table.insert(changes, newItem)
+                local preserved = false
+
+                if partialSlotItems then
+                    if partialSlotItems[i] ~= nil and existingSet.slots[i] ~= nil and ItemsMatch(newItem, partialSlotItems[i]) then
+                        items[i] = existingSet.slots[i]
+                        preserved = true
+                        if i == 16 and IsTwoHandWeapon(link) then
+                            protectedMainHand2H = true
+                        end
+                    elseif i == 17 and protectedMainHand2H and newItem == "EMPTY" and not IsEmptySlotValue(existingSet.slots[17]) then
+                        items[i] = existingSet.slots[17]
+                        preserved = true
+                    end
+                end
+
+                if not preserved then
+                    items[i] = newItem
+                    
+                    -- Check for changes if set already exists
+                    if existingSet and existingSet.slots then
+                        local oldItem = existingSet.slots[i] or "EMPTY"
+                        if oldItem ~= newItem then
+                            table.insert(changes, newItem)
+                        end
                     end
                 end
             end
