@@ -31,6 +31,15 @@ local EVENT_TYPES = {
     { label = "Leave Battleground", value = "BG_LEAVE" },
 }
 
+if EqManager.Biomes:IsAvailable() then
+    table.insert(EVENT_TYPES, 4, { label = "Enter Biome", value = "BIOME_ENTER" })
+    table.insert(EVENT_TYPES, 5, { label = "Leave Biome", value = "BIOME_LEAVE" })
+end
+
+local function IsBiomeEvent(eventType)
+    return eventType == "BIOME_ENTER" or eventType == "BIOME_LEAVE"
+end
+
 function EqManagerEventDialog:Init()
     local frame = self
     local params = {
@@ -210,9 +219,13 @@ function EqManagerEventDialog:Init()
                 UIDropDownMenu_SetText(typeDropdown, ev.label)
                 params.selectedType = ev.value
                 params.selectedSubType = nil
-                
+
                 -- Dynamic hide/show of condition UI
+                zonePickerBtn:Hide()
+                subTypeLabel:SetPoint("TOPLEFT", 20, -90)
+                subTypeDropdown:SetPoint("TOPLEFT", 10, -105)
                 if ev.value == "ZONE_ENTER" then
+                    subTypeLabel:SetText("Zone")
                     subTypeLabel:Show()
                     subTypeBox:Hide()
                     subTypeDropdown:Hide()
@@ -225,7 +238,15 @@ function EqManagerEventDialog:Init()
                     subTypeDropdown:Hide()
                     subTypeBox:Hide()
                     helperText:Hide()
+                elseif IsBiomeEvent(ev.value) then
+                    subTypeLabel:SetText("Biome")
+                    subTypeLabel:Show()
+                    subTypeBox:Hide()
+                    subTypeDropdown:Show()
+                    UIDropDownMenu_SetText(subTypeDropdown, "Select Biome")
+                    helperText:Hide()
                 elseif ev.value == "SPEC_CHANGED" then
+                    subTypeLabel:SetText("Specialization")
                     subTypeLabel:Show()
                     subTypeBox:Hide()
                     subTypeDropdown:Show()
@@ -247,6 +268,17 @@ function EqManagerEventDialog:Init()
         
         if params.selectedType == "ZONE_ENTER" then
             -- Zone selection moved to ZonePicker
+        elseif IsBiomeEvent(params.selectedType) then
+            for _, biome in ipairs(EqManager.Biomes.Names) do
+                info.text = biome
+                info.value = biome
+                info.checked = params.selectedSubType == biome
+                info.func = function()
+                    UIDropDownMenu_SetText(subTypeDropdown, biome)
+                    params.selectedSubType = biome
+                end
+                UIDropDownMenu_AddButton(info)
+            end
         elseif params.selectedType == "SPEC_CHANGED" then
             local specs = {
                 { name = "Primary", value = "1" },
@@ -425,6 +457,11 @@ function EqManagerEventDialog:Init()
                 cond = params.selectedSubType
             end
             
+            if IsBiomeEvent(params.selectedType) and not cond then
+                print("|cFF00FFFFEqManager|r: Please select a Biome.")
+                return
+            end
+
             local success = EqManager.Data:AddEvent(params.selectedType, cond)
             if success then
                 EqManager.Data.db.CurrentEventIndex = #EqManager.Data.db.Events

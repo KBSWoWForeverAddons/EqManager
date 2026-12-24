@@ -195,6 +195,7 @@ function EqManagerEngine:EquipSet(setName, callback, source)
     if finalCloakValue ~= nil and finalCloakValue then EqManager.API.ShowCloak(true) end
 
     self.targetState = finalSlots
+    self.partialRestores = nil
     self.targetHelm = finalHelmValue
     self.targetCloak = finalCloakValue
 
@@ -235,67 +236,149 @@ function EqManagerEngine:EquipSet(setName, callback, source)
     return true
 end
 
+local function IsTwoHandWeapon(link)
+    if type(link) ~= "string" then return false end
+    local instantFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if instantFn then
+        local _, _, _, equipLoc = instantFn(link)
+        if equipLoc then
+            return equipLoc == "INVTYPE_2HWEAPON"
+        end
+    end
+    if EqManager.API and EqManager.API.GetItemInfo then
+        local _, _, _, _, _, _, _, _, equipLoc = EqManager.API.GetItemInfo(link)
+        return equipLoc == "INVTYPE_2HWEAPON"
+    end
+    return false
+end
+
+local function IsEmptyItem(item)
+    return item == "VALUE_NONE" or item == "EMPTY"
+end
+
+local function MatchesSlotItem(equipped, item)
+    if IsEmptyItem(item) then return equipped == nil end
+    if not equipped or not item or item == "$NONE" then return false end
+    if equipped == item then return true end
+
+    local currentID = EqManager.Bags:GetItemIdFromLink(equipped)
+    local itemID = EqManager.Bags:GetItemIdFromLink(item)
+    if currentID and itemID then return currentID == itemID end
+
+    local currentName = equipped:match("%[(.-)%]")
+    local itemName = type(item) == "string" and (item:match("%[(.-)%]") or item)
+    return currentName ~= nil and currentName == itemName
+end
+
+local pairedSlots = { [11] = 12, [12] = 11, [13] = 14, [14] = 13, [16] = 17, [17] = 16 }
+
+local function CanRestoreSlot(task, equipped)
+    if not MatchesSlotItem(equipped, task.expectedItem) then return false end
+
+    if task.expectedMainHand and not MatchesSlotItem(GetInventoryItemLink("player", 16), task.expectedMainHand) then
+        return false
+    end
+
+    if task.checkOffHand then
+        local offHand = GetInventoryItemLink("player", 17)
+        if offHand and not MatchesSlotItem(offHand, task.expectedOffHand) then return false end
+    end
+
+    -- Equipping from the other ring, trinket or weapon slot can disturb that slot.
+    local pairedSlot = pairedSlots[task.slotId]
+    if pairedSlot and not IsEmptyItem(task.targetItem)
+        and MatchesSlotItem(GetInventoryItemLink("player", pairedSlot), task.targetItem) then
+        return EqManager.Bags:GetItemLocationForSlot(task.targetItem, task.slotId) == "BAGS"
+    end
+
+    return true
+end
+
 function EqManagerEngine:UnequipPartialSet(setName, callback, source)
     local active = EqManager.Data:GetActivePartialSets()
-    local wasActive = false
-    for _, name in ipairs(active) do
+    local activeIndex
+    for index, name in ipairs(active) do
         if name == setName then
-            wasActive = true
+            activeIndex = index
             break
         end
     end
 
-    if not wasActive then
+    if not activeIndex then
         if callback then callback() end
         return
     end
 
-    self.isInternalSwap = true
     EqManager.Data:RemoveActivePartialSet(setName)
 
     local baseSet = EqManager.Data.db.BaseFullSet
-    if not baseSet then
+    local base = baseSet and EqManager.Data:GetSet(baseSet)
+    if not base then
         print("|cFF00FFFFEqManager|r: Cannot unequip partial set - no Base Full Set recorded.")
-        self.isInternalSwap = false
         if callback then callback() end
         return
     end
+    self.isInternalSwap = true
 
+    local fallbackSlots = {}
+    local coveredByNewerSet = {}
+    local finalHelmValue = base.affectsHelmet or nil
+    local finalCloakValue = base.affectsCloak or nil
+    for slotId, item in pairs(base.slots) do
+        fallbackSlots[slotId] = item
+    end
+
+    for index, partialName in ipairs(active) do
+        local partial = EqManager.Data:GetSet(partialName)
+        if partial then
+            for slotId, item in pairs(partial.slots) do
+                if item ~= "$NONE" then
+                    fallbackSlots[slotId] = item
+                    if index >= activeIndex then coveredByNewerSet[slotId] = true end
+                end
+            end
+            if partial.affectsHelmet then finalHelmValue = true end
+            if partial.affectsCloak then finalCloakValue = true end
+        end
+    end
+
+    local removed = EqManager.Data:GetSet(setName)
+    local restoreFrom = {}
+    for slotId, item in pairs(removed and removed.slots or {}) do
+        if not coveredByNewerSet[slotId] and MatchesSlotItem(GetInventoryItemLink("player", slotId), item) then
+            restoreFrom[slotId] = item
+        end
+    end
+
+    -- A two-handed partial set can leave the off hand empty without declaring that slot.
+    local mainHandBefore = GetInventoryItemLink("player", 16)
+    local mainHandAfter = fallbackSlots[16] or "EMPTY"
+    local offHandAfter = fallbackSlots[17]
+    local restoreDisplacedOffHand = restoreFrom[16] and IsTwoHandWeapon(mainHandBefore)
+        and mainHandAfter ~= "$NONE" and not IsTwoHandWeapon(mainHandAfter)
+        and not GetInventoryItemLink("player", 17) and not coveredByNewerSet[17]
+        and offHandAfter and offHandAfter ~= "$NONE" and not IsEmptyItem(offHandAfter)
+    if restoreDisplacedOffHand then
+        restoreFrom[17] = "EMPTY"
+    end
+
+    local itemsToSwap = {}
     local finalSlots = {}
-    local finalHelmValue = nil
-    local finalCloakValue = nil
-
-    local bSetData = EqManager.Data:GetSet(baseSet)
-    if bSetData then
-        for _, slotId in ipairs(self.INVSLOTS) do
-            local item = bSetData.slots[slotId]
-            if item then finalSlots[slotId] = item end
-        end
-        if bSetData.affectsHelmet then finalHelmValue = true end
-        if bSetData.affectsCloak then finalCloakValue = true end
-    end
-
-    local activePartials = EqManager.Data:GetActivePartialSets()
-    for _, partialSetName in ipairs(activePartials) do
-        local pSetData = EqManager.Data:GetSet(partialSetName)
-        if pSetData then
-            for _, slotId in ipairs(self.INVSLOTS) do
-                local item = pSetData.slots[slotId]
-                if item then finalSlots[slotId] = item end
+    local partialRestores = {}
+    for _, slotId in ipairs(self.INVSLOTS) do
+        local fromItem = restoreFrom[slotId]
+        local targetItem = fallbackSlots[slotId] or "EMPTY"
+        if fromItem and targetItem ~= "$NONE" and not MatchesSlotItem(GetInventoryItemLink("player", slotId), targetItem) then
+            local task = { slotId = slotId, targetItem = targetItem, expectedItem = fromItem }
+            if slotId == 16 and IsTwoHandWeapon(targetItem) then
+                task.checkOffHand = true
+                task.expectedOffHand = restoreFrom[17]
+            elseif slotId == 17 and restoreDisplacedOffHand then
+                task.expectedMainHand = mainHandAfter
             end
-            if pSetData.affectsHelmet then finalHelmValue = true end
-            if pSetData.affectsCloak then finalCloakValue = true end
-        end
-    end
-
-    -- Ensure all slots covered by the set being removed are accounted for.
-    -- If they aren't in the base set or other partials, they must be unequipped.
-    local setBeingRemoved = EqManager.Data:GetSet(setName)
-    if setBeingRemoved then
-        for slotId, _ in pairs(setBeingRemoved.slots) do
-            if not finalSlots[slotId] then
-                finalSlots[slotId] = "VALUE_NONE"
-            end
+            table.insert(itemsToSwap, task)
+            finalSlots[slotId] = targetItem
+            partialRestores[slotId] = task
         end
     end
 
@@ -309,44 +392,11 @@ function EqManagerEngine:UnequipPartialSet(setName, callback, source)
     if finalCloakValue ~= nil then EqManager.API.ShowCloak(finalCloakValue) end
 
     self.targetState = finalSlots
+    self.partialRestores = partialRestores
     self.targetHelm = finalHelmValue
     self.targetCloak = finalCloakValue
 
-    local itemsToSwap = {}
-    for _, slotNum in ipairs(self.INVSLOTS) do
-        local targetItem = finalSlots[slotNum]
-        if targetItem and targetItem ~= "$NONE" then
-            local currentlyEquippedLink = GetInventoryItemLink("player", slotNum)
-            if targetItem == "VALUE_NONE" or targetItem == "EMPTY" then
-                -- Place in bag logic (not fully implemented)
-            else
-                local targetId = EqManager.Bags:GetItemIdFromLink(targetItem)
-                local targetName = targetItem:match("%[(.-)%]")
-
-                local currentId = currentlyEquippedLink and EqManager.Bags:GetItemIdFromLink(currentlyEquippedLink)
-                local currentName = currentlyEquippedLink and currentlyEquippedLink:match("%[(.-)%]")
-
-                local isMatch = false
-                if currentId and targetId and currentId == targetId then
-                    isMatch = true
-                elseif currentName and targetName and currentName == targetName then
-                    isMatch = true
-                end
-
-                if not currentlyEquippedLink or not isMatch then
-                    table.insert(itemsToSwap, { slotId = slotNum, targetItem = targetItem })
-                end
-            end
-        end
-    end
-
-    local activePartials = EqManager.Data:GetActivePartialSets()
-    if #activePartials > 0 then
-        EqManager.Data.db.CurrentSet = activePartials[#activePartials]
-    else
-        EqManager.Data.db.CurrentSet = baseSet
-    end
-
+    EqManager.Data.db.CurrentSet = active[#active] or baseSet
     if EqManager.UI and EqManager.UI.frame and EqManager.UI.frame:IsVisible() then
         EqManager.UI:RefreshSetsList()
     end
@@ -360,8 +410,11 @@ function EqManagerEngine:VerifySwap()
     for slotId, targetItem in pairs(self.targetState) do
         local currentlyEquippedLink = GetInventoryItemLink("player", slotId)
         
+        local restore = self.partialRestores and self.partialRestores[slotId]
         local isMatch = false
-        if targetItem == "VALUE_NONE" or targetItem == "EMPTY" then
+        if restore then
+            isMatch = MatchesSlotItem(currentlyEquippedLink, targetItem)
+        elseif IsEmptyItem(targetItem) then
             if currentlyEquippedLink == nil then
                 isMatch = true
             end
@@ -379,8 +432,8 @@ function EqManagerEngine:VerifySwap()
             end
         end
         
-        if not isMatch then
-            table.insert(mismatches, { slotId = slotId, targetItem = targetItem })
+        if not isMatch and (not restore or CanRestoreSlot(restore, currentlyEquippedLink)) then
+            table.insert(mismatches, restore or { slotId = slotId, targetItem = targetItem })
         end
     end
     
@@ -447,6 +500,7 @@ function EqManagerEngine:FinishSwap()
     self.isInternalSwap = false
     self.lastInternalSwapTime = GetTime()
     self.targetState = {}
+    self.partialRestores = nil
     self.targetHelm = nil
     self.targetCloak = nil
     self.consecutiveIdleFailures = 0
@@ -486,18 +540,20 @@ function EqManagerEngine:ProcessNextTask()
 
     local task = table.remove(tasks, 1)
     
-    if task.targetItem == "VALUE_NONE" or task.targetItem == "EMPTY" then
-        if GetInventoryItemLink("player", task.slotId) then
-            if EqManager.Options.Debug then
-                print("|cFF00FFFFEqManager DEBUG|r: Unequipping slot " .. task.slotId)
+    if not task.expectedItem or CanRestoreSlot(task, GetInventoryItemLink("player", task.slotId)) then
+        if IsEmptyItem(task.targetItem) then
+            if GetInventoryItemLink("player", task.slotId) then
+                if EqManager.Options.Debug then
+                    print("|cFF00FFFFEqManager DEBUG|r: Unequipping slot " .. task.slotId)
+                end
+                ClearCursor()
+                PickupInventoryItem(task.slotId)
+                PutItemInBackpack()
+                ClearCursor()
             end
-            ClearCursor()
-            PickupInventoryItem(task.slotId)
-            PutItemInBackpack()
-            ClearCursor()
+        else
+            EqManager.API.EquipItemByName(task.targetItem, task.slotId)
         end
-    else
-        EqManager.API.EquipItemByName(task.targetItem, task.slotId)
     end
 
     local delay = EqManager.Options.SwapDelay or 0
@@ -561,22 +617,6 @@ function EqManagerEngine:OnEquipmentChanged(slotId, hasItem)
     
     self:CheckAutoDetectSets()
     self:RunAutoUpdate(slotId)
-end
-
-local function IsTwoHandWeapon(link)
-    if type(link) ~= "string" then return false end
-    local instantFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-    if instantFn then
-        local _, _, _, equipLoc = instantFn(link)
-        if equipLoc then
-            return equipLoc == "INVTYPE_2HWEAPON"
-        end
-    end
-    if EqManager.API and EqManager.API.GetItemInfo then
-        local _, _, _, _, _, _, _, _, equipLoc = EqManager.API.GetItemInfo(link)
-        return equipLoc == "INVTYPE_2HWEAPON"
-    end
-    return false
 end
 
 function EqManagerEngine:RunAutoUpdate(slotId)

@@ -68,6 +68,25 @@ function EqManagerEvents:CheckMountState()
     end
 end
 
+function EqManagerEvents:CheckBiomeState(zone, subZone)
+    local current = EqManager.Biomes:GetCurrent(zone, subZone)
+    local previous = self.lastBiomes
+    if not current or current == previous then return end
+    self.lastBiomes = current
+
+    -- Handle exits first so gear for a newly entered biome can take priority.
+    for _, biome in ipairs(EqManager.Biomes.Names) do
+        if previous and previous[biome] and not current[biome] then
+            self:EvaluateBindings("BIOME_LEAVE", biome)
+        end
+    end
+    for _, biome in ipairs(EqManager.Biomes.Names) do
+        if current[biome] and not (previous and previous[biome]) then
+            self:EvaluateBindings("BIOME_ENTER", biome)
+        end
+    end
+end
+
 function EqManagerEvents:EvaluateBindings(eventType, eventSubType)
     if EqManager.Options.DisableEvents then return end
     
@@ -75,6 +94,8 @@ function EqManagerEvents:EvaluateBindings(eventType, eventSubType)
         COMBAT_ENTER = "Entering Combat",
         COMBAT_LEAVE = "Leaving Combat",
         ZONE_ENTER = "Zone Change",
+        BIOME_ENTER = "Entering Biome",
+        BIOME_LEAVE = "Leaving Biome",
         SHAPESHIFT = "Shapeshift",
         SHAPESHIFT_OUT = "Canceled Shapeshift",
         STEALTH_ENTER = "Entering Stealth",
@@ -117,7 +138,9 @@ function EqManagerEvents:EvaluateBindings(eventType, eventSubType)
     for _, ev in ipairs(events) do
         if ev.type == eventType then
             local match = true
-            if ev.subType and ev.subType ~= "" then
+            if eventType == "BIOME_ENTER" or eventType == "BIOME_LEAVE" then
+                match = ev.subType == eventSubType
+            elseif ev.subType and ev.subType ~= "" then
                 local subMatch = false
                 if string.find(string.lower(eventSubType or ""), string.lower(ev.subType), 1, true) then
                     subMatch = true
@@ -201,6 +224,7 @@ function EqManagerEvents:OnSystemEvent(event, arg1, ...)
                 self:EvaluateBindings("BG_LEAVE")
             end
         end
+        self:CheckBiomeState(zone, subZone)
     elseif event == "UPDATE_SHAPESHIFT_FORM" then
         self:CheckMountState() -- Catch dismounts during instant shifts
         local form = GetShapeshiftFormID()

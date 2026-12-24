@@ -890,6 +890,12 @@ function EqManagerUI:RefreshEventsList()
             end
         end
 
+        if label == "BIOME_ENTER" then
+            label = "Enter Biome"
+        elseif label == "BIOME_LEAVE" then
+            label = "Leave Biome"
+        end
+
         if displaySubType and displaySubType ~= "" then
             label = label .. " (" .. displaySubType .. ")"
         end
@@ -1260,7 +1266,7 @@ function EqManagerUI:CreateSetEntry(index)
         else
             local set = EqManager.Data:GetSet(entry.setName)
             if set and set.isPartial then
-                EqManager.Engine:UnequipPartialSet(entry.setName, nil, "Manual")
+                EqManager.Queue:QueueSet("[-] " .. entry.setName, "Manual")
             end
         end
         

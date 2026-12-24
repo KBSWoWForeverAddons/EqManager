@@ -8,7 +8,7 @@ EqManager is inspired by the **GearQuipper** addon. While it draws inspiration f
 
 ### Set Management
 - **Full & Partial Sets**: Save complete equipment sets or subset elements for specific needs.
-- **Reconstruction System**: Intelligent tracking of a Base Set and multiple Active Partial Sets, automatically handling un-equips to maintain your desired appearance and stats.
+- **Reconstruction System**: Intelligent tracking of a Base Set and multiple Active Partial Sets, restoring only the gear that still belongs to the partial set being removed. Manual swaps stay equipped so you can save them afterward.
 - **Base Set Protection**: Ensures fundamental gear states are maintained by preventing base sets from being unequipped.
 - **Base Set Re-equip**: Click the base set label or checkbox to clear all partials and reset to your base gear configuration.
 - **Auto-Detect Notifications**: Chat messages alert you when a partial set is detected as equipped or unequipped.
@@ -29,6 +29,7 @@ EqManager is inspired by the **GearQuipper** addon. While it draws inspiration f
 ### Automated Event Engine
 Trigger automatic set swaps based on:
 - **Zone Transitions**: Entering or leaving specific zones, Battlegrounds, or Arenas.
+- **Biome Transitions (WoW Forever)**: Create an **Enter Biome** event for the gear you want in a biome, and a **Leave Biome** event for the gear you want afterward. Pick a biome and add a set action to each event. Areas can have multiple biomes, and a known subzone can have different biomes from its zone. Enter events also run on login or UI reload for the current biomes.
 - **Player States**: Mounting/Dismounting, entering Stealth, or going AFK.
 - **Environment States**: Trigger swaps when Submerging or Emerging from water.
 - **Group Dynamics**: Automatically switch gear when joining or leaving a Party or Raid.
@@ -77,4 +78,21 @@ apply to queued and quickslot swaps; server restrictions still apply.
 Before releasing on a new client, enable Lua errors and verify login/reload,
 full and partial sets, missing items, quickslots, tooltip membership, bag dimming,
 form and specialization events, and a queued swap resumed after combat.
-Run `lua tests/compatibility.lua` with Lua 5.1 or newer for mocked API checks.
+
+## Automated checks
+
+From the repository root, run the suite with Lua 5.1 or newer.
+
+```sh
+lua5.1 tests/run.lua
+```
+
+Use `lua tests/run.lua` if your interpreter is named `lua`. The runner checks the Lua
+files listed in the TOC and runs the tests with mocked WoW APIs. GitHub Actions
+runs the same command on pushes to `main` and pull requests.
+
+The suite covers API compatibility, full and partial swaps, queue recovery,
+equipment auto-save and detection, character migration, GearQuipper import,
+bag inventory and item membership, event bindings, and quickslot behavior.
+For a new regression test, add a Lua file under `tests/` and list it in `tests/run.lua`.
+The behavior tests run offline. Use the in-game checks above for client behavior.
