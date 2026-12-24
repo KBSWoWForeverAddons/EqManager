@@ -40,15 +40,123 @@ local function IsBiomeEvent(eventType)
     return eventType == "BIOME_ENTER" or eventType == "BIOME_LEAVE"
 end
 
+function EqManagerEventDialog:GetEventLabel(ev)
+    local label = ev.type
+    for _, trigger in ipairs(EVENT_TYPES) do
+        if trigger.value == ev.type then label = trigger.label break end
+    end
+    local detail = ev.subType
+    if ev.type == "SPEC_CHANGED" then
+        if detail == "1" then detail = "Primary" end
+        if detail == "2" then detail = "Secondary" end
+    end
+    if detail and detail ~= "" then return label .. "  •  " .. detail end
+    return label
+end
+
+local function AddChoiceRow(parent, key, label, options, y)
+    local row = CreateFrame("Frame", nil, parent)
+    row:SetPoint("TOPLEFT", 0, y)
+    row:SetSize(374, 26)
+    local title = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("LEFT")
+    title:SetText(label)
+    local buttons = {}
+    function row:Select(value)
+        parent.draft[key] = value
+        for id, button in pairs(buttons) do
+            if id == value then
+                button:LockHighlight()
+                button:SetNormalFontObject(GameFontHighlight)
+            else
+                button:UnlockHighlight()
+                button:SetNormalFontObject(GameFontNormalSmall)
+            end
+        end
+    end
+    for i, option in ipairs(options) do
+        local button = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        button:SetSize(94, 25)
+        button:SetPoint("LEFT", 84 + (i - 1) * 97, 0)
+        button:SetText(option[2])
+        button:SetScript("OnClick", function() row:Select(option[1]) end)
+        buttons[option[1]] = button
+    end
+    return row
+end
+
+local function CreateConditions(frame)
+    local panel = CreateFrame("Frame", nil, frame)
+    panel:SetPoint("TOPLEFT", 22, -92)
+    panel:SetSize(376, 290)
+    local heading = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    heading:SetPoint("TOPLEFT")
+    heading:SetText("Conditions  |cffaaaaaaAll rows must match|r")
+    panel.pvp = AddChoiceRow(panel, "pvp", "PvP", {
+        { "ANY", "Any" }, { "ENABLED", "Flagged" }, { "DISABLED", "Unflagged" },
+    }, -22)
+    panel.location = AddChoiceRow(panel, "location", "Location", {
+        { "ANY", "Any" }, { "OUTLAND", "Outland" }, { "NON_OUTLAND", "Non-Outland" },
+    }, -52)
+    panel.mount = AddChoiceRow(panel, "mount", "Mount", {
+        { "ANY", "Any" }, { "MOUNTED", "Mounted" }, { "UNMOUNTED", "Unmounted" },
+    }, -82)
+
+    local grid = CreateFrame("Frame", nil, panel)
+    grid:SetSize(376, 158)
+    local title = grid:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", 0, -5)
+    title:SetText("Biome  |cffaaaaaaMatch any selected|r")
+    local clear = CreateFrame("Button", nil, grid, "UIPanelButtonTemplate")
+    clear:SetPoint("TOPRIGHT", -2, 0)
+    clear:SetSize(94, 22)
+    local checks = {}
+    local function UpdateBiomeLabel()
+        clear:SetText(next(panel.draft.biomes) and "Clear all" or "Any biome")
+        clear:SetEnabled(next(panel.draft.biomes) ~= nil)
+    end
+    clear:SetScript("OnClick", function()
+        wipe(panel.draft.biomes)
+        for _, check in pairs(checks) do check:SetChecked(false) end
+        UpdateBiomeLabel()
+    end)
+    for i, name in ipairs(EqManager.Biomes.Names) do
+        local check = CreateFrame("CheckButton", nil, grid, "ChatConfigCheckButtonTemplate")
+        check:SetPoint("TOPLEFT", (i - 1) % 2 * 190, -29 - math.floor((i - 1) / 2) * 25)
+        check:SetSize(22, 22)
+        check:SetHitRectInsets(0, -159, 0, 0)
+        local text = check:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        text:SetPoint("LEFT", check, "RIGHT", 3, 0)
+        text:SetText(name)
+        check:SetScript("OnClick", function(self)
+            panel.draft.biomes[name] = self:GetChecked() or nil
+            UpdateBiomeLabel()
+        end)
+        checks[name] = check
+    end
+
+    function panel:Load(ev, action)
+        self.draft = { biomes = {} }
+        self.pvp:Select(action.pvp or "ANY")
+        self.location:Select(action.location or "ANY")
+        local showMount = ev.type ~= "MOUNT" and ev.type ~= "DISMOUNT"
+        self.mount:SetShown(showMount)
+        self.mount:Select(showMount and action.mount or "ANY")
+        local offset = showMount and 120 or 90
+        grid:SetPoint("TOPLEFT", 0, -offset)
+        for name in pairs(action.biomes or {}) do self.draft.biomes[name] = true end
+        for name, check in pairs(checks) do check:SetChecked(self.draft.biomes[name] or false) end
+        UpdateBiomeLabel()
+        local showBiomes = EqManager.Biomes:IsAvailable() or next(self.draft.biomes) ~= nil
+        grid:SetShown(showBiomes)
+        return 92 + offset + (showBiomes and grid:GetHeight() or 0)
+    end
+    return panel
+end
+
 function EqManagerEventDialog:Init()
     local frame = self
-    local params = {
-        selectedType = nil,
-        selectedSubType = nil,
-        selectedTarget = nil,
-        selectedPvp = "ANY",
-        selectedLoc = "ANY"
-    }
+    local params = {}
     frame:SetSize(300, 250)
     frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     frame:SetFrameStrata("DIALOG")
@@ -56,7 +164,7 @@ function EqManagerEventDialog:Init()
     
     frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     frame.title:SetPoint("CENTER", frame.TitleBg, "CENTER", 0, 0)
-    frame.title:SetText("Add Event Binding")
+    frame.title:SetWordWrap(false)
     
     -- Event Type Dropdown
     local typeLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -110,62 +218,20 @@ function EqManagerEventDialog:Init()
     UIDropDownMenu_SetWidth(targetDropdown, 200)
     UIDropDownMenu_SetText(targetDropdown, "Select Set")
     
-    -- PvP Filter (Action mode only)
-    local pvpLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    pvpLabel:SetPoint("TOPLEFT", 20, -90)
-    pvpLabel:SetText("PvP Filter:")
-    pvpLabel:Hide()
-
-    local pvpBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    pvpBtn:SetSize(200, 22)
-    pvpBtn:SetPoint("TOPLEFT", 25, -105)
-    pvpBtn:SetText("Any")
-    pvpBtn:Hide()
-
-    pvpBtn:SetScript("OnClick", function()
-        if params.selectedPvp == "ANY" then 
-            params.selectedPvp = "ENABLED"
-            pvpBtn:SetText("PvP Only")
-        elseif params.selectedPvp == "ENABLED" then 
-            params.selectedPvp = "DISABLED"
-            pvpBtn:SetText("Non-PvP")
-        else 
-            params.selectedPvp = "ANY"
-            pvpBtn:SetText("Any")
-        end
-    end)
-    
-    -- Location Filter (Action mode only, for Mount/Dismount)
-    local locationLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    locationLabel:SetPoint("TOPLEFT", 20, -140)
-    locationLabel:SetText("Location Filter:")
-    locationLabel:Hide()
-
-    local locationBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    locationBtn:SetSize(200, 22)
-    locationBtn:SetPoint("TOPLEFT", 25, -155)
-    locationBtn:SetText("Any")
-    locationBtn:Hide()
-
-    locationBtn:SetScript("OnClick", function()
-        if params.selectedLoc == "ANY" then 
-            params.selectedLoc = "OUTLAND"
-            locationBtn:SetText("Outland Only")
-        elseif params.selectedLoc == "OUTLAND" then 
-            params.selectedLoc = "NON_OUTLAND"
-            locationBtn:SetText("Azeroth (Non-Outland)")
-        else 
-            params.selectedLoc = "ANY"
-            locationBtn:SetText("Any")
-        end
-    end)
-
+    self.conditions = CreateConditions(frame)
+    self.hint = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    self.hint:SetWidth(376)
+    self.hint:SetJustifyH("LEFT")
     local applyBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    applyBtn:SetSize(80, 22)
-    applyBtn:SetPoint("BOTTOMLEFT", 20, 15)
-    applyBtn:SetText("Apply")
-    
-    
+    applyBtn:SetSize(118, 25)
+    applyBtn:SetPoint("BOTTOMRIGHT", -18, 15)
+    self.applyBtn = applyBtn
+    local cancel = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    cancel:SetSize(86, 25)
+    cancel:SetPoint("RIGHT", applyBtn, "LEFT", -6, 0)
+    cancel:SetText("Cancel")
+    cancel:SetScript("OnClick", function() frame:Hide() end)
+
     -- Zone Loading Logic
     local function GetZoneChildrenSorted()
         local zones = {}
@@ -210,12 +276,12 @@ function EqManagerEventDialog:Init()
 
     -- Dropdown Initializers
     UIDropDownMenu_Initialize(typeDropdown, function(self, level, menuList)
-        local info = UIDropDownMenu_CreateInfo()
         for _, ev in ipairs(EVENT_TYPES) do
+            local info = UIDropDownMenu_CreateInfo()
             info.text = ev.label
             info.value = ev.value
-            info.func = function(self)
-                UIDropDownMenu_SetSelectedID(typeDropdown, self:GetID())
+            info.checked = params.selectedType == ev.value
+            info.func = function()
                 UIDropDownMenu_SetText(typeDropdown, ev.label)
                 params.selectedType = ev.value
                 params.selectedSubType = nil
@@ -263,160 +329,88 @@ function EqManagerEventDialog:Init()
         end
     end)
     
-    UIDropDownMenu_Initialize(subTypeDropdown, function(self, level, menuList)
+    local function AddChoice(text, value, selected, onSelect)
         local info = UIDropDownMenu_CreateInfo()
-        
-        if params.selectedType == "ZONE_ENTER" then
-            -- Zone selection moved to ZonePicker
-        elseif IsBiomeEvent(params.selectedType) then
+        info.text = text
+        info.value = value
+        info.checked = value == selected
+        info.func = function() onSelect(value, text) end
+        UIDropDownMenu_AddButton(info)
+    end
+
+    local function SelectSubType(value, text)
+        params.selectedSubType = value
+        UIDropDownMenu_SetText(subTypeDropdown, text)
+    end
+
+    local function SelectForm(value, text)
+        params.isCustomForm = false
+        SelectSubType(value, text)
+        subTypeBox:Hide()
+        helperText:Hide()
+    end
+
+    UIDropDownMenu_Initialize(subTypeDropdown, function()
+        local selected = params.selectedSubType
+        if IsBiomeEvent(params.selectedType) then
             for _, biome in ipairs(EqManager.Biomes.Names) do
-                info.text = biome
-                info.value = biome
-                info.checked = params.selectedSubType == biome
-                info.func = function()
-                    UIDropDownMenu_SetText(subTypeDropdown, biome)
-                    params.selectedSubType = biome
-                end
-                UIDropDownMenu_AddButton(info)
+                AddChoice(biome, biome, selected, SelectSubType)
             end
         elseif params.selectedType == "SPEC_CHANGED" then
-            local specs = {
-                { name = "Primary", value = "1" },
-                { name = "Secondary", value = "2" }
-            }
-            for _, specInfo in ipairs(specs) do
-                info.text = specInfo.name
-                info.value = specInfo.value
-                info.checked = function() return params.selectedSubType == specInfo.value end
-                info.func = function(self)
-                    UIDropDownMenu_SetSelectedID(subTypeDropdown, self:GetID())
-                    UIDropDownMenu_SetText(subTypeDropdown, specInfo.name)
-                    params.selectedSubType = specInfo.value
-                end
-                UIDropDownMenu_AddButton(info)
+            AddChoice("Primary", "1", selected, SelectSubType)
+            AddChoice("Secondary", "2", selected, SelectSubType)
+        elseif params.event and (params.event.type == "SHAPESHIFT" or params.event.type == "SHAPESHIFT_OUT") then
+            selected = params.isCustomForm and "CUSTOM" or tostring(selected or "ANY")
+            AddChoice("Any", "ANY", selected, SelectForm)
+            local addedForms = {}
+            local function AddForm(name, id)
+                if not id then return end
+                local value = tostring(id)
+                if addedForms[value] then return end
+                addedForms[value] = true
+                AddChoice(name .. " (" .. value .. ")", value, selected, function()
+                    SelectForm(value, name)
+                end)
             end
-        elseif params.selectedType == nil and EqManagerEventDialog.creatingAction then
-            local eIdx = EqManager.Data.db.CurrentEventIndex
-            local ev = eIdx and EqManager.Data:GetEvents()[eIdx]
-            if ev and (ev.type == "SHAPESHIFT" or ev.type == "SHAPESHIFT_OUT") then
-                -- Add "Any" option
-                info.text = "Any"
-                info.value = "ANY"
-                info.checked = function() return params.selectedSubType == "ANY" or params.selectedSubType == nil end
-                info.func = function(self)
-                    UIDropDownMenu_SetSelectedID(subTypeDropdown, self:GetID())
-                    UIDropDownMenu_SetText(subTypeDropdown, "Any")
-                    params.selectedSubType = "ANY"
-                    params.isCustomForm = false
-                    subTypeBox:Hide()
-                    helperText:Hide()
-                end
-                UIDropDownMenu_AddButton(info)
 
-                local addedForms = {}
-
-                -- 1. Add class-specific standard stances
-                local _, playerClass = UnitClass("player")
-                local classForms = EqManager.CLASS_STANCES[playerClass]
-                if classForms then
-                    for _, form in ipairs(classForms) do
-                        local formIDStr = tostring(form.id)
-                        addedForms[formIDStr] = true
-                        
-                        info.text = form.name .. " (" .. formIDStr .. ")"
-                        info.value = formIDStr
-                        info.checked = function() return params.selectedSubType == formIDStr and not params.isCustomForm end
-                        info.func = function(self)
-                            UIDropDownMenu_SetSelectedID(subTypeDropdown, self:GetID())
-                            UIDropDownMenu_SetText(subTypeDropdown, form.name)
-                            params.selectedSubType = formIDStr
-                            params.isCustomForm = false
-                            subTypeBox:Hide()
-                            helperText:Hide()
-                        end
-                        UIDropDownMenu_AddButton(info)
-                    end
-                end
-
-                -- 2. Add dynamically learned stances
-                if GetNumShapeshiftForms and GetShapeshiftFormInfo then
-                    local numStances = GetNumShapeshiftForms()
-                    for i = 1, numStances do
-                        local texture, name, isActive, isCastable, spellID = EqManager.API.GetShapeshiftFormInfo(i)
-                        if name then
-                            local formID = EqManager:GetFormIDFromStanceInfo(name, texture, spellID)
-                            if formID then
-                                local formIDStr = tostring(formID)
-                                if not addedForms[formIDStr] then
-                                    addedForms[formIDStr] = true
-                                    info.text = name .. " (" .. formIDStr .. ")"
-                                    info.value = formIDStr
-                                    info.checked = function() return params.selectedSubType == formIDStr and not params.isCustomForm end
-                                    info.func = function(self)
-                                        UIDropDownMenu_SetSelectedID(subTypeDropdown, self:GetID())
-                                        UIDropDownMenu_SetText(subTypeDropdown, name)
-                                        params.selectedSubType = formIDStr
-                                        params.isCustomForm = false
-                                        subTypeBox:Hide()
-                                        helperText:Hide()
-                                    end
-                                    UIDropDownMenu_AddButton(info)
-                                end
-                            end
-                        end
-                    end
-                end
-                
-                -- Add Custom option
-                info.text = "Custom..."
-                info.value = "CUSTOM"
-                info.checked = function() return params.isCustomForm end
-                info.func = function(self)
-                    UIDropDownMenu_SetSelectedID(subTypeDropdown, self:GetID())
-                    UIDropDownMenu_SetText(subTypeDropdown, "Custom...")
-                    params.isCustomForm = true
-                    params.selectedSubType = subTypeBox:GetText()
-                    subTypeBox:Show()
-                    subTypeBox:SetText(params.selectedSubType or "")
-                    helperText:SetText("Enter form ID (e.g., 1, 2, 3...)")
-                    helperText:Show()
-                end
-                UIDropDownMenu_AddButton(info)
+            local _, playerClass = UnitClass("player")
+            for _, form in ipairs(EqManager.CLASS_STANCES[playerClass] or {}) do
+                AddForm(form.name, form.id)
             end
+            if GetNumShapeshiftForms and GetShapeshiftFormInfo then
+                for i = 1, GetNumShapeshiftForms() do
+                    local texture, name, _, _, spellID = EqManager.API.GetShapeshiftFormInfo(i)
+                    if name then AddForm(name, EqManager:GetFormIDFromStanceInfo(name, texture, spellID)) end
+                end
+            end
+
+            if selected ~= "ANY" and not addedForms[selected] then selected = "CUSTOM" end
+            AddChoice("Custom...", "CUSTOM", selected, function()
+                params.isCustomForm = true
+                SelectSubType(subTypeBox:GetText(), "Custom...")
+                subTypeBox:Show()
+                helperText:SetText("Enter form ID (e.g., 1, 2, 3...)")
+                helperText:Show()
+            end)
         end
     end)
-    
-    UIDropDownMenu_Initialize(targetDropdown, function(self, level, menuList)
-        local info = UIDropDownMenu_CreateInfo()
-        local sets = EqManager.Data:GetSetNames()
-        for _, setName in ipairs(sets) do
+
+    local function SelectTarget(value)
+        params.selectedTarget = value
+        UIDropDownMenu_SetText(targetDropdown, value)
+    end
+
+    UIDropDownMenu_Initialize(targetDropdown, function()
+        for _, setName in ipairs(EqManager.Data:GetSetNames()) do
             local setObj = EqManager.Data:GetSet(setName)
-            info.text = setName
-            info.value = setName
-            info.checked = function() return params.selectedTarget == setName end
-            info.func = function(self)
-                UIDropDownMenu_SetSelectedID(targetDropdown, self:GetID())
-                UIDropDownMenu_SetText(targetDropdown, setName)
-                params.selectedTarget = setName
-            end
-            UIDropDownMenu_AddButton(info)
-            
-            -- Add unequip target capability only for partial sets
+            AddChoice(setName, setName, params.selectedTarget, SelectTarget)
             if setObj and setObj.isPartial then
                 local unequipName = "[-] " .. setName
-                info.text = unequipName
-                info.value = unequipName
-                info.checked = function() return params.selectedTarget == unequipName end
-                info.func = function(self)
-                    UIDropDownMenu_SetSelectedID(targetDropdown, self:GetID())
-                    UIDropDownMenu_SetText(targetDropdown, unequipName)
-                    params.selectedTarget = unequipName
-                end
-                UIDropDownMenu_AddButton(info)
+                AddChoice(unequipName, unequipName, params.selectedTarget, SelectTarget)
             end
         end
     end)
-    
+
     applyBtn:SetScript("OnClick", function()
         if EqManagerEventDialog.creatingAction then
             if not params.selectedTarget then
@@ -424,25 +418,29 @@ function EqManagerEventDialog:Init()
                 return
             end
             
-            local cIndex = EqManager.Data.db.CurrentEventIndex
-            if cIndex then
-                local ev = EqManager.Data:GetEvents()[cIndex]
-                local stance = "ANY"
-                if ev.type == "SHAPESHIFT" or ev.type == "SHAPESHIFT_OUT" then
-                    if subTypeBox:IsVisible() then
-                        stance = subTypeBox:GetText()
-                    else
-                        stance = params.selectedSubType or "ANY"
-                    end
+            local data = EqManager.Data
+            local ev = data:GetEvents()[params.eventIndex]
+            if ev ~= params.event or (params.actionIndex and ev.actions[params.actionIndex] ~= params.action) then
+                print("|cFF00FFFFEqManager|r: The event changed. Please reopen the editor.")
+                frame:Hide()
+                return
+            end
+            local draft = frame.conditions.draft
+            draft.setName = params.selectedTarget
+            draft.stance = params.selectedSubType or "ANY"
+            if params.isCustomForm then
+                draft.stance = subTypeBox:GetText()
+                if not draft.stance:match("^%d+$") then
+                    subTypeBox:SetFocus()
+                    return
                 end
-
-                local success = EqManager.Data:AddEventAction(cIndex, params.selectedTarget, params.selectedPvp, params.selectedLoc, stance)
-                if success then
-                    EqManager.UI:RefreshEventActionsList()
-                    frame:Hide()
-                else
-                    print("|cFF00FFFFEqManager|r: This action already exists on this event!")
-                end
+            end
+            if data:SaveEventAction(params.eventIndex, params.actionIndex, draft) then
+                data.db.CurrentEventIndex = params.eventIndex
+                EqManager.UI:RefreshEventsList()
+                frame:Hide()
+            else
+                print("|cFF00FFFFEqManager|r: This set already has the same conditions.")
             end
         else
             if not params.selectedType then
@@ -566,98 +564,74 @@ function EqManagerEventDialog:Init()
     self.zonePickerBtn = zonePickerBtn
     self.helperText = helperText
     self.picker = picker
-    self.pvpLabel = pvpLabel
-    self.pvpBtn = pvpBtn
-    self.locationLabel = locationLabel
-    self.locationBtn = locationBtn
 end
 
-function EqManagerEventDialog:ShowDialog()
-    -- reset
-    self.params.selectedType = nil
-    self.params.selectedSubType = nil
-    self.params.selectedTarget = nil
-    self.params.selectedPvp = "ANY"
-    self.params.selectedLoc = "ANY"
-    
-    UIDropDownMenu_SetText(self.typeDropdown, "Select Event")
-    UIDropDownMenu_SetText(self.targetDropdown, "Select Set")
-    self.pvpBtn:SetText("Any")
-    self.locationBtn:SetText("Any")
+function EqManagerEventDialog:ShowDialog(actionIndex)
+    local params = self.params
+    wipe(params)
+    self.picker:Hide()
+    self.subTypeLabel:Hide()
+    self.subTypeBox:Hide()
     self.subTypeBox:SetText("")
-    
+    self.subTypeDropdown:Hide()
+    self.zonePickerBtn:Hide()
+    self.helperText:Hide()
+    self.typeLabel:SetShown(not self.creatingAction)
+    self.typeDropdown:SetShown(not self.creatingAction)
+    self.targetLabel:SetShown(self.creatingAction)
+    self.targetDropdown:SetShown(self.creatingAction)
+    self.conditions:SetShown(self.creatingAction)
+    self.hint:Hide()
     if self.creatingAction then
-        self.title:SetText("Add Action to Event")
-        local eIdx = EqManager.Data.db.CurrentEventIndex
-        local ev = EqManager.Data:GetEvents()[eIdx]
-
-        self.typeLabel:Hide()
-        self.typeDropdown:Hide()
-        self.subTypeLabel:Hide()
-        self.subTypeBox:Hide()
-        self.subTypeDropdown:Hide()
-        self.zonePickerBtn:Hide()
-        self.helperText:Hide()
-        
-        self.targetLabel:Show()
-        self.targetDropdown:Show()
-        self.targetLabel:SetPoint("TOPLEFT", 20, -40)
-        self.targetDropdown:SetPoint("TOPLEFT", 10, -55)
-
-        self.pvpLabel:Show()
-        self.pvpBtn:Show()
-        self.pvpLabel:SetPoint("TOPLEFT", 20, -90)
-        self.pvpBtn:SetPoint("TOPLEFT", 25, -105)
-
-        if ev and (ev.type == "MOUNT" or ev.type == "DISMOUNT") then
-            self.locationLabel:Show()
-            self.locationBtn:Show()
-            self:SetHeight(250)
-        elseif ev and (ev.type == "SHAPESHIFT" or ev.type == "SHAPESHIFT_OUT") then
-            self.locationLabel:Hide()
-            self.locationBtn:Hide()
-            
-            self.subTypeLabel:SetText("Stance Filter:")
+        params.eventIndex = EqManager.Data.db.CurrentEventIndex
+        local ev = EqManager.Data:GetEvents()[params.eventIndex]
+        if not ev or (actionIndex and not ev.actions[actionIndex]) then self:Hide() return end
+        params.event = ev
+        params.actionIndex = actionIndex
+        local action = ev.actions[actionIndex] or {}
+        params.action = action
+        params.selectedTarget = action.setName
+        self.title:SetWidth(350)
+        self.title:SetText(self:GetEventLabel(ev))
+        self.applyBtn:SetText(actionIndex and "Save changes" or "Add action")
+        self.targetLabel:SetPoint("TOPLEFT", 22, -35)
+        self.targetLabel:SetText("Equipment set")
+        self.targetDropdown:SetPoint("TOPLEFT", 5, -49)
+        UIDropDownMenu_SetWidth(self.targetDropdown, 347)
+        UIDropDownMenu_SetText(self.targetDropdown, action.setName or "Select set")
+        local offset = self.conditions:Load(ev, action)
+        if ev.type == "SHAPESHIFT" or ev.type == "SHAPESHIFT_OUT" then
+            self.subTypeLabel:SetText("Stance or form")
+            self.subTypeLabel:SetPoint("TOPLEFT", 22, -offset)
             self.subTypeLabel:Show()
-            self.subTypeLabel:SetPoint("TOPLEFT", 20, -140)
-            
+            self.subTypeDropdown:SetPoint("TOPLEFT", 5, -offset - 16)
             self.subTypeDropdown:Show()
-            self.subTypeDropdown:SetPoint("TOPLEFT", 10, -155)
-            UIDropDownMenu_SetText(self.subTypeDropdown, "Any")
-            self.params.selectedSubType = "ANY"
-            self.params.isCustomForm = false
-            
-            self.subTypeBox:Hide()
-            self.subTypeBox:SetPoint("TOPLEFT", 25, -155)
-            self.subTypeBox:SetSize(160, 20)
-            
-            self.helperText:Hide()
-            
-            self:SetHeight(250)
-        else
-            self.locationLabel:Hide()
-            self.locationBtn:Hide()
-            self:SetHeight(200)
+            local stance = action.stance or "ANY"
+            params.selectedSubType = stance
+            UIDropDownMenu_SetText(self.subTypeDropdown, stance == "ANY" and "Any" or EqManager:GetFormNameByID(stance))
+            self.subTypeBox:SetPoint("TOPLEFT", 265, -offset - 20)
+            self.subTypeBox:SetSize(120, 20)
+            self.subTypeBox:SetText(stance ~= "ANY" and stance or "")
+            self.helperText:SetWidth(135)
+            offset = offset + 80
         end
+        if IsBiomeEvent(ev.type) then
+            self.hint:SetPoint("TOPLEFT", 22, -offset)
+            self.hint:SetText(ev.type == "BIOME_LEAVE"
+                and "Filters check the destination. Leave all biomes unchecked to run wherever you go."
+                or "The trigger already checks the entered biome. Select other biomes here to require an overlap.")
+            self.hint:Show()
+            offset = offset + 34
+        end
+        self:SetSize(420, offset + 56)
     else
-        self.title:SetText("Create Event Shell")
-        self:SetHeight(250)
-        self.typeLabel:Show()
-        self.typeDropdown:Show()
-        
-        self.targetLabel:Hide()
-        self.targetDropdown:Hide()
-        self.subTypeLabel:Hide()
-        self.subTypeBox:Hide()
-        self.subTypeDropdown:Hide()
-        self.zonePickerBtn:Hide()
-        self.helperText:Hide()
-
-        self.pvpLabel:Hide()
-        self.pvpBtn:Hide()
-        self.locationLabel:Hide()
-        self.locationBtn:Hide()
+        self.title:SetWidth(230)
+        self.title:SetText("New event")
+        self.applyBtn:SetText("Create event")
+        self:SetSize(300, 220)
+        self.subTypeBox:SetPoint("TOPLEFT", 25, -105)
+        self.helperText:SetWidth(220)
+        UIDropDownMenu_SetText(self.typeDropdown, "Select event")
     end
-    
     self:Show()
 end

@@ -1,0 +1,153 @@
+local equal = dofile("tests/helpers.lua")
+local function noop() end
+local frame = CreateFrame
+CreateFrame = function()
+    local widget = frame()
+    widget.CreateFontString = CreateFrame
+    widget.CreateTexture = CreateFrame
+    function widget:SetText(text) self.caption = text end
+    function widget:GetText() return self.caption end
+    function widget:GetHeight() return 158 end
+    function widget:Show() self.visible = true end
+    function widget:Hide() self.visible = false end
+    function widget:IsVisible() return self.visible == true end
+    return setmetatable(widget, { __index = function() return noop end })
+end
+EqManager.Biomes = { Names = { "Desert", "Snowy" }, IsAvailable = function() return true end }
+dofile("core/EqManagerData.lua")
+local data = EqManager.Data
+data.db = { Events = {} }
+local sets = { "Travel", "Combat" }
+function data:GetSetNames() return sets end
+function data:GetSet(name) return { isPartial = name == "Travel" } end
+EqManager.UI = { RefreshEventsList = noop }
+
+UIDropDownMenu_SetWidth = noop
+UIDropDownMenu_SetText = noop
+UIDropDownMenu_SetSelectedID = function(menu, id) menu.selectedID = id end
+UIDropDownMenu_Initialize = function(menu, init) menu.init = init end
+UIDropDownMenu_CreateInfo = function() return {} end
+local rows
+function UIDropDownMenu_AddButton(info)
+    -- The menu can write its resolved check state back to the supplied table.
+    local id = #rows + 1
+    if rows.selectedID == id then info.checked = true end
+    rows[id] = { value = info.value, checked = info.checked, func = info.func,
+        arg1 = info.arg1, GetText = function() return info.text end, GetID = function() return id end }
+end
+
+dofile("ui/EqManagerEventDialog.lua")
+local dialog = EqManagerEventDialog
+dialog:Init()
+dialog.creatingAction = false
+local function check(menu, expected, choose)
+    rows = { selectedID = rawget(menu, "selectedID") }
+    menu:init()
+    local selected, choice
+    for _, row in ipairs(rows) do
+        local checked = row.checked
+        if type(checked) == "function" then checked = checked() end
+        if checked then
+            assert(not selected, "Multiple options checked")
+            selected = row.value
+        end
+        if row.value == choose then choice = row end
+    end
+    equal(selected, expected, "Checked option")
+    if choose then choice:func(choice.arg1) end
+end
+
+dialog:ShowDialog()
+check(dialog.typeDropdown, nil, "BIOME_LEAVE")
+check(dialog.typeDropdown, "BIOME_LEAVE", "MOUNT")
+check(dialog.typeDropdown, "MOUNT")
+dialog.applyBtn:OnClick()
+equal(data.db.Events[1].type, "MOUNT", "Saved trigger")
+dialog:ShowDialog()
+check(dialog.typeDropdown, nil, "DISMOUNT")
+check(dialog.typeDropdown, "DISMOUNT")
+dialog.applyBtn:OnClick()
+equal(data.db.Events[2].type, "DISMOUNT", "Second trigger")
+
+-- Specializations and biomes share a widget but never a selection.
+local subtype, target = dialog.subTypeDropdown, dialog.targetDropdown
+dialog:ShowDialog()
+check(dialog.typeDropdown, nil, "SPEC_CHANGED")
+check(subtype, nil, "1")
+check(subtype, "1", "2")
+check(subtype, "2")
+check(dialog.typeDropdown, "SPEC_CHANGED", "BIOME_ENTER")
+check(subtype, nil, "Desert")
+check(subtype, "Desert")
+dialog.applyBtn:OnClick()
+equal(data.db.Events[3].subType, "Desert", "Saved biome")
+
+UnitClass = function() return "Test", "TEST" end
+EqManager.CLASS_STANCES.TEST = { { name = "First", id = 1 } }
+GetNumShapeshiftForms = function() return 2 end
+GetShapeshiftFormInfo = function(i) return 1, "Form " .. i, false, true, i end
+function EqManager:GetFormIDFromStanceInfo(name, texture, spellID) return spellID end
+assert(data:AddEvent("SHAPESHIFT"))
+data.db.CurrentEventIndex = 4
+dialog.creatingAction = true
+dialog:ShowDialog()
+check(subtype, "ANY", "1")
+check(subtype, "1", "2")
+check(subtype, "2", "CUSTOM")
+dialog.subTypeBox:SetText("88")
+check(subtype, "CUSTOM")
+check(target, nil, "[-] Travel")
+sets = { "Combat", "Travel" }
+check(target, "[-] Travel")
+dialog.applyBtn:OnClick()
+equal(data.db.Events[4].actions[1].stance, "88", "Saved custom form")
+dialog:ShowDialog(1)
+check(subtype, "CUSTOM", "ANY")
+check(target, "[-] Travel", "Combat")
+dialog.applyBtn:OnClick()
+equal(data.db.Events[4].actions[1].setName, "Combat", "Edited target")
+equal(data.db.Events[4].actions[1].stance, "ANY", "Edited form")
+dialog:ShowDialog()
+check(target, nil)
+check(subtype, "ANY")
+
+-- Menu defaults and live selections must agree with the settings.
+dofile("ui/EqManagerUI.lua")
+local ui = EqManagerUI
+sets = {}
+EqManager.Bags = { GetInventoryMap = noop, SetDimmingMode = function(_, mode)
+    EqManager.Options.BagDimmingMode = mode
+end }
+EqManager.PaperDoll = { HideSlotStateBoxes = noop }
+ui.currentMode, ui.setEntries = "SETS", {}
+for _, key in ipairs({ "frame", "content", "cbInfoPartial", "cbKeepOnBaseSwap", "cbAutoDetect",
+    "setHeader", "upBtn", "downBtn", "updateDropdown", "dimmingDropdown", "cbShowTooltips", "setSettingsFrame" }) do
+    ui[key] = CreateFrame()
+    ui[key].text = CreateFrame()
+end
+ui.frame:Show()
+ui:RefreshSetsList()
+check(ui.updateDropdown, "CHARACTER", "ALWAYS")
+check(ui.updateDropdown, "ALWAYS")
+check(ui.dimmingDropdown, "DISABLED", "NON_SET")
+check(ui.dimmingDropdown, "NON_SET")
+
+-- Clicking a summary should reopen that action with its filters intact.
+GameTooltip = CreateFrame()
+ui.actScrollFrame, ui.actContent, ui.emptyActions = CreateFrame(), CreateFrame(), CreateFrame()
+ui.actionEntries = {}
+sets = { "Combat", "Travel" }
+assert(data:SaveEventAction(4, nil, {
+    setName = "[-] Travel", mount = "MOUNTED", biomes = { Desert = true, Snowy = true },
+}))
+ui:RefreshEventActionsList()
+local entry = ui.actionEntries[2]
+equal(entry.target, "Unequip Travel", "Partial action label")
+equal(entry.summary, "Desert or Snowy  •  Mounted", "Condition summary")
+entry:OnClick()
+check(target, "[-] Travel", "Travel")
+dialog.applyBtn:OnClick()
+local saved = data.db.Events[4].actions[2]
+equal(saved.setName, "Travel", "Edited second action")
+equal(saved.mount, "MOUNTED", "Preserved mount filter")
+assert(saved.biomes.Desert and saved.biomes.Snowy)

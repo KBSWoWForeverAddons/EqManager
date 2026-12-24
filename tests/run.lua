@@ -22,6 +22,7 @@ local specs = {
     "legacy_migration",
     "gearquipper_import",
     "event_bindings",
+    "event_dialog",
     "biome_events",
     "quickslot",
 }

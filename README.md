@@ -39,7 +39,16 @@ Trigger automatic set swaps based on:
 - **Talent Specialization**: Automatic swaps when switching dual-specs with human-readable "Primary" and "Secondary" labels.
 - **Expanded Zone Support**: Recursive scanning of multiple continents (Azeroth, Outland, Northrend, etc.) for comprehensive zone-based triggers.
 - **PVP Status**: Conditional switches based on PVP combat status.
-- **Conditional Filtering**: Specify conditions like PvP status or Location (Outland vs. Azeroth) for each individual event action.
+- **Action conditions** let you combine PvP flag, location, mount state, biome (WoW Forever), and form (shapeshift triggers). Click an action to edit it. Every condition must match when the trigger fires. Any checked biome qualifies, and an empty selection allows all biomes. Taxi flights count as unmounted.
+
+For a Desert riding set, create a partial set and add these actions. Mount and Dismount already specify the mount state. Leave Biome checks conditions at your destination.
+
+| Trigger | Condition | Action |
+| --- | --- | --- |
+| Mount | Desert | Equip riding set |
+| Enter Biome → Desert | Mounted | Equip riding set |
+| Dismount | Any | Unequip riding set |
+| Leave Biome → Desert | Any | Unequip riding set |
 
 ### User Interface & Integration
 - **Character Frame Integration**: Seamlessly adds a "SETS" button and labels to the standard PaperDollFrame.

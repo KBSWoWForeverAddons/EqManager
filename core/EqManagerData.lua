@@ -626,36 +626,52 @@ function EqManagerData:RemoveEvent(index)
     end
 end
 
-function EqManagerData:AddEventAction(eventIndex, targetSet, pvp, location, stance)
-    local ev = self.db.Events[eventIndex]
-    if ev then
-        ev.actions = ev.actions or {}
-        for _, act in ipairs(ev.actions) do
-            if type(act) == "table" and act.setName == targetSet and act.pvp == (pvp or "ANY") and act.location == (location or "ANY") and act.stance == (stance or "ANY") then
-                return false
-            end
-        end
-        table.insert(ev.actions, { 
-            setName = targetSet, 
-            pvp = pvp or "ANY", 
-            location = location or "ANY",
-            stance = stance or "ANY"
-        })
-        return true
+local function SameConditions(a, b)
+    for _, key in ipairs({ "pvp", "location", "stance", "mount" }) do
+        if (a[key] or "ANY") ~= (b[key] or "ANY") then return false end
     end
-    return false
+    for name in pairs(a.biomes or {}) do
+        if not (b.biomes and b.biomes[name]) then return false end
+    end
+    for name in pairs(b.biomes or {}) do
+        if not (a.biomes and a.biomes[name]) then return false end
+    end
+    return true
+end
+
+function EqManagerData:SaveEventAction(eventIndex, actionIndex, changes)
+    local ev = self:GetEvents()[eventIndex]
+    if not ev or (actionIndex and not ev.actions[actionIndex]) then return false end
+
+    local action = { pvp = "ANY", location = "ANY", stance = "ANY", mount = "ANY" }
+    for key, value in pairs(ev.actions[actionIndex] or {}) do action[key] = value end
+    for key, value in pairs(changes) do action[key] = value end
+    if not action.setName then return false end
+    if action.biomes then
+        local selected = {}
+        for name, enabled in pairs(action.biomes) do
+            if enabled then selected[name] = true end
+        end
+        action.biomes = next(selected) and selected or nil
+    end
+    for i, other in ipairs(ev.actions) do
+        if i ~= actionIndex and other.setName == action.setName and SameConditions(other, action) then
+            return false
+        end
+    end
+    ev.actions[actionIndex or #ev.actions + 1] = action
+    return true
+end
+
+function EqManagerData:AddEventAction(eventIndex, targetSet, pvp, location, stance)
+    return self:SaveEventAction(eventIndex, nil, {
+        setName = targetSet, pvp = pvp, location = location, stance = stance,
+    })
 end
 
 function EqManagerData:UpdateEventAction(eventIndex, actionIndex, actionData)
-    local ev = self.db.Events[eventIndex]
-    if ev and ev.actions and ev.actions[actionIndex] then
-        ev.actions[actionIndex].setName = actionData.setName or ev.actions[actionIndex].setName
-        ev.actions[actionIndex].pvp = actionData.pvp or ev.actions[actionIndex].pvp
-        ev.actions[actionIndex].location = actionData.location or ev.actions[actionIndex].location
-        ev.actions[actionIndex].stance = actionData.stance or ev.actions[actionIndex].stance
-        return true
-    end
-    return false
+    if not actionIndex then return false end
+    return self:SaveEventAction(eventIndex, actionIndex, actionData)
 end
 
 function EqManagerData:RemoveEventAction(eventIndex, actionIndex)

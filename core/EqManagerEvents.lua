@@ -6,6 +6,10 @@
 EqManagerEvents = CreateFrame("Frame")
 EqManager:RegisterModule("Events", EqManagerEvents)
 
+local function PlayerMounted()
+    return IsMounted() and not UnitOnTaxi("player") or false
+end
+
 function EqManagerEvents:Init()
     EqManager.API.RegisterEvent(self, "PLAYER_REGEN_DISABLED")
     EqManager.API.RegisterEvent(self, "PLAYER_REGEN_ENABLED")
@@ -33,7 +37,7 @@ function EqManagerEvents:Init()
     EqManager.API.RegisterEvent(self, "RAID_ROSTER_UPDATE")
     
     EqManager.API.RegisterEvent(self, "PLAYER_SPECIALIZATION_CHANGED")
-    self.lastMountState = IsMounted() and not UnitOnTaxi("player")
+    self.lastMountState = PlayerMounted()
     self.lastFormID = GetShapeshiftFormID()
     self.lastPvPState = UnitIsPVP("player")
     self.lastAFKState = EqManager.Data.db.LastAFKState or false
@@ -57,7 +61,7 @@ function EqManagerEvents:Init()
 end
 
 function EqManagerEvents:CheckMountState()
-    local isMounted = IsMounted() and not UnitOnTaxi("player")
+    local isMounted = PlayerMounted()
     if isMounted ~= self.lastMountState then
         self.lastMountState = isMounted
         if isMounted then
@@ -85,6 +89,31 @@ function EqManagerEvents:CheckBiomeState(zone, subZone)
             self:EvaluateBindings("BIOME_ENTER", biome)
         end
     end
+end
+
+local function MatchesConditions(action, eventType, subType, state)
+    if action.pvp == "ENABLED" and not state.pvp then return false end
+    if action.pvp == "DISABLED" and state.pvp then return false end
+    if action.location == "OUTLAND" and not state.outland then return false end
+    if action.location == "NON_OUTLAND" and state.outland then return false end
+    if action.mount == "MOUNTED" and not state.mounted then return false end
+    if action.mount == "UNMOUNTED" and state.mounted then return false end
+
+    if (eventType == "SHAPESHIFT" or eventType == "SHAPESHIFT_OUT")
+        and action.stance and action.stance ~= "ANY" and action.stance ~= ""
+        and string.lower(subType or "") ~= string.lower(action.stance) then
+        return false
+    end
+    if action.biomes and next(action.biomes) then
+        if not state.biomes then
+            state.biomes = EqManager.Biomes:GetCurrent(GetRealZoneText(), GetSubZoneText()) or {}
+        end
+        for name in pairs(action.biomes) do
+            if state.biomes[name] then return true end
+        end
+        return false
+    end
+    return true
 end
 
 function EqManagerEvents:EvaluateBindings(eventType, eventSubType)
@@ -158,25 +187,13 @@ function EqManagerEvents:EvaluateBindings(eventType, eventSubType)
             end
             
             if match and ev.actions then
-                local isPvP = UnitIsPVP("player")
-                local isOutland = self:IsInOutland()
+                local state = {
+                    pvp = UnitIsPVP("player"),
+                    outland = self:IsInOutland(),
+                    mounted = PlayerMounted(),
+                }
                 for _, action in ipairs(ev.actions) do
-                    local pvpMatch = true
-                    if action.pvp == "ENABLED" and not isPvP then pvpMatch = false end
-                    if action.pvp == "DISABLED" and isPvP then pvpMatch = false end
-                    
-                    local locMatch = true
-                    if action.location == "OUTLAND" and not isOutland then locMatch = false end
-                    if action.location == "NON_OUTLAND" and isOutland then locMatch = false end
-
-                    local stanceMatch = true
-                    if (eventType == "SHAPESHIFT" or eventType == "SHAPESHIFT_OUT") and action.stance and action.stance ~= "ANY" and action.stance ~= "" then
-                        if string.lower(eventSubType or "") ~= string.lower(action.stance) then
-                            stanceMatch = false
-                        end
-                    end
-
-                    if pvpMatch and locMatch and stanceMatch then
+                    if MatchesConditions(action, eventType, eventSubType, state) then
                         EqManager.Queue:QueueSet(action.setName, sourceStr)
                     end
                 end

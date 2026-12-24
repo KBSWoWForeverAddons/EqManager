@@ -361,7 +361,7 @@ function EqManagerUI:CreateMainFrame()
     
     -- === EVENTS TAB UI ===
     local evBorder = CreateFrame("Frame", nil, eventsContainer, "BackdropTemplate")
-    evBorder:SetSize(297, 140)
+    evBorder:SetSize(320, 158)
     evBorder:SetPoint("TOPLEFT", 10, -60)
     evBorder:SetBackdrop({
         bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
@@ -376,7 +376,7 @@ function EqManagerUI:CreateMainFrame()
     self.evScrollFrame:SetPoint("BOTTOMRIGHT", -25, 5)
 
     self.evContent = CreateFrame("Frame", nil, self.evScrollFrame)
-    self.evContent:SetSize(260, 10)
+    self.evContent:SetSize(290, 10)
     self.evScrollFrame:SetScrollChild(self.evContent)
     
     self.masterEventEntries = {}
@@ -393,7 +393,7 @@ function EqManagerUI:CreateMainFrame()
     end)
     
     local evRemoveBtn = CreateFrame("Button", nil, eventsContainer, "UIPanelButtonTemplate")
-    evRemoveBtn:SetSize(90, 22)
+    evRemoveBtn:SetSize(120, 22)
     evRemoveBtn:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -15, 10)
     evRemoveBtn:SetText("Remove Event")
     evRemoveBtn:SetScript("OnClick", function()
@@ -416,7 +416,7 @@ function EqManagerUI:CreateMainFrame()
     actionSettingsFrame.title:SetText("Event Actions")
 
     local actBorder = CreateFrame("Frame", nil, actionSettingsFrame, "BackdropTemplate")
-    actBorder:SetSize(300, 85)
+    actBorder:SetSize(320, 160)
     actBorder:SetPoint("TOPLEFT", 10, -35)
     actBorder:SetBackdrop({
         bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
@@ -431,97 +431,25 @@ function EqManagerUI:CreateMainFrame()
     self.actScrollFrame:SetPoint("BOTTOMRIGHT", -25, 5)
 
     self.actContent = CreateFrame("Frame", nil, self.actScrollFrame)
-    self.actContent:SetSize(270, 10)
+    self.actContent:SetSize(290, 10)
     self.actScrollFrame:SetScrollChild(self.actContent)
     
     self.actionEntries = {}
 
-    -- Details Panel
-    local details = CreateFrame("Frame", nil, actionSettingsFrame)
-    details:SetSize(320, 80)
-    details:SetPoint("TOPLEFT", actBorder, "BOTTOMLEFT", 0, -5)
-    self.actionDetailsPanel = details
-    details:Hide()
+    self.emptyActions = actBorder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    self.emptyActions:SetPoint("CENTER", -10, 0)
+    self.emptyActions:SetWidth(240)
+    self.emptyActions:SetText("Add an action to choose a gear set and when to use it.")
 
-    local targetLabel = details:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    targetLabel:SetPoint("TOPLEFT", 5, -5)
-    targetLabel:SetText("Target Set:")
-
-    local targetDropdown = CreateFrame("Frame", "EqManagerActionTargetDropdown", details, "UIDropDownMenuTemplate")
-    targetDropdown:SetPoint("TOPLEFT", -15, -15)
-    UIDropDownMenu_SetWidth(targetDropdown, 160)
-    self.actionTargetDropdown = targetDropdown
-
-    local pvpLabel = details:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    pvpLabel:SetPoint("TOPLEFT", 190, -5)
-    pvpLabel:SetText("PvP Filter:")
-
-    local pvpBtn = CreateFrame("Button", nil, details, "UIPanelButtonTemplate")
-    pvpBtn:SetSize(90, 22)
-    pvpBtn:SetPoint("TOPLEFT", 195, -20)
-    self.actionPvpBtn = pvpBtn
-
-    pvpBtn:SetScript("OnClick", function()
-        local eIdx = EqManager.Data.db.CurrentEventIndex
-        local aIdx = EqManager.Data.db.CurrentActionIndex
-        if eIdx and aIdx then
-            local ev = EqManager.Data:GetEvents()[eIdx]
-            local act = ev.actions[aIdx]
-            local nextState = "ANY"
-            if act.pvp == "ANY" then nextState = "ENABLED"
-            elseif act.pvp == "ENABLED" then nextState = "DISABLED"
-            end
-            EqManager.Data:UpdateEventAction(eIdx, aIdx, { pvp = nextState })
-            EqManager.UI:RefreshEventActionsList()
-        end
-    end)
-
-    local locLabel = details:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    locLabel:SetPoint("TOPLEFT", 190, -45)
-    locLabel:SetText("Location:")
-    self.actionLocationLabel = locLabel
-
-    local locBtn = CreateFrame("Button", nil, details, "UIPanelButtonTemplate")
-    locBtn:SetSize(90, 22)
-    locBtn:SetPoint("TOPLEFT", 195, -60)
-    self.actionLocationBtn = locBtn
-
-    locBtn:SetScript("OnClick", function()
-        local eIdx = EqManager.Data.db.CurrentEventIndex
-        local aIdx = EqManager.Data.db.CurrentActionIndex
-        if eIdx and aIdx then
-            local ev = EqManager.Data:GetEvents()[eIdx]
-            local act = ev.actions[aIdx]
-            local nextState = "ANY"
-            if act.location == "ANY" then nextState = "OUTLAND"
-            elseif act.location == "OUTLAND" then nextState = "NON_OUTLAND"
-            end
-            EqManager.Data:UpdateEventAction(eIdx, aIdx, { location = nextState })
-            EqManager.UI:RefreshEventActionsList()
-        end
-    end)
-    
     local addActionBtn = CreateFrame("Button", nil, actionSettingsFrame, "UIPanelButtonTemplate")
-    addActionBtn:SetSize(22, 22)
-    addActionBtn:SetPoint("TOPLEFT", actBorder, "TOPRIGHT", 5, 0)
-    addActionBtn:SetText("+")
+    addActionBtn:SetSize(120, 22)
+    addActionBtn:SetPoint("BOTTOMLEFT", 15, 12)
+    addActionBtn:SetText("Add Action...")
     addActionBtn:SetScript("OnClick", function()
-        if EqManager.EventDialog and EqManager.Data.db.CurrentEventIndex then
-            EqManager.EventDialog.creatingAction = true
-            EqManager.EventDialog:ShowDialog()
-        end
+        EqManager.EventDialog.creatingAction = true
+        EqManager.EventDialog:ShowDialog()
     end)
-    
-    local stanceLabel = details:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    stanceLabel:SetPoint("TOPLEFT", 5, -45)
-    stanceLabel:SetText("Stance Filter:")
-    self.actionStanceLabel = stanceLabel
 
-    local stanceDropdown = CreateFrame("Frame", "EqManagerActionStanceDropdown", details, "UIDropDownMenuTemplate")
-    stanceDropdown:SetPoint("TOPLEFT", -15, -55)
-    UIDropDownMenu_SetWidth(stanceDropdown, 160)
-    self.actionStanceDropdown = stanceDropdown
-    
     self.actionSettingsFrame = actionSettingsFrame
     
     local disableEvtsBtn = CreateFrame("CheckButton", nil, eventsContainer, "ChatConfigCheckButtonTemplate")
@@ -529,6 +457,9 @@ function EqManagerUI:CreateMainFrame()
     disableEvtsBtn.text = disableEvtsBtn:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     disableEvtsBtn.text:SetPoint("LEFT", disableEvtsBtn, "RIGHT", 5, 0)
     disableEvtsBtn.text:SetText("Disable events")
+    disableEvtsBtn:SetScript("OnShow", function(self)
+        self:SetChecked(EqManager.Options.DisableEvents)
+    end)
     disableEvtsBtn:SetScript("OnClick", function(self)
         EqManager.Options.DisableEvents = self:GetChecked()
     end)
@@ -818,16 +749,18 @@ function EqManagerUI:RefreshSetsList()
 
     UIDropDownMenu_SetText(self.updateDropdown, currentText)
     UIDropDownMenu_Initialize(self.updateDropdown, function(self, level)
-        local info = UIDropDownMenu_CreateInfo()
+        local selected = EqManager.Options.AutoUpdateCondition or "CHARACTER"
         for _, opt in ipairs(updateConditions) do
+            local info = UIDropDownMenu_CreateInfo()
             info.text = opt.text
+            info.value = opt.value
             info.arg1 = opt.value
             info.func = function(self, arg1)
                 EqManager.Options.AutoUpdateCondition = arg1
                 UIDropDownMenu_SetText(EqManagerUI.updateDropdown, self:GetText())
                 print("|cFF00FFFFEqManager|r: Auto-update gear set to |cFFFFFF00" .. self:GetText() .. "|r.")
             end
-            info.checked = (opt.value == EqManager.Options.AutoUpdateCondition)
+            info.checked = opt.value == selected
             UIDropDownMenu_AddButton(info)
         end
     end)
@@ -848,15 +781,17 @@ function EqManagerUI:RefreshSetsList()
 
     UIDropDownMenu_SetText(self.dimmingDropdown, currentDimText)
     UIDropDownMenu_Initialize(self.dimmingDropdown, function(self, level)
-        local info = UIDropDownMenu_CreateInfo()
+        local selected = EqManager.Options.BagDimmingMode or "DISABLED"
         for _, opt in ipairs(dimmingModes) do
+            local info = UIDropDownMenu_CreateInfo()
             info.text = opt.text
+            info.value = opt.value
             info.arg1 = opt.value
             info.func = function(self, arg1)
                 EqManager.Bags:SetDimmingMode(arg1)
                 UIDropDownMenu_SetText(EqManagerUI.dimmingDropdown, self:GetText())
             end
-            info.checked = (opt.value == EqManager.Options.BagDimmingMode)
+            info.checked = opt.value == selected
             UIDropDownMenu_AddButton(info)
         end
     end)
@@ -882,25 +817,9 @@ function EqManagerUI:RefreshEventsList()
         end
         
         entry.dbIndex = i
-        local label = ev.type
-        local displaySubType = ev.subType
-        if label == "SPEC_CHANGED" then
-            if displaySubType == "1" then displaySubType = "Primary"
-            elseif displaySubType == "2" then displaySubType = "Secondary"
-            end
-        end
+        entry.label = EqManager.EventDialog:GetEventLabel(ev)
+        entry.nameText:SetText(entry.label)
 
-        if label == "BIOME_ENTER" then
-            label = "Enter Biome"
-        elseif label == "BIOME_LEAVE" then
-            label = "Leave Biome"
-        end
-
-        if displaySubType and displaySubType ~= "" then
-            label = label .. " (" .. displaySubType .. ")"
-        end
-        entry.nameText:SetText(label)
-        
         if EqManager.Data.db.CurrentEventIndex == i then
             currentFound = true
             if entry.selectedTex then entry.selectedTex:Show() end
@@ -925,7 +844,7 @@ end
 
 function EqManagerUI:CreateEventEntry()
     local entry = CreateFrame("Button", nil, self.evContent)
-    entry:SetSize(260, 25)
+    entry:SetSize(290, 25)
     
     entry:SetScript("OnClick", function(self)
         EqManager.Data.db.CurrentEventIndex = self.dbIndex
@@ -942,250 +861,129 @@ function EqManagerUI:CreateEventEntry()
     entry.selectedTex = selected
     
     entry.nameText = entry:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    entry.nameText:SetPoint("LEFT", 5, 0)
-    
+    entry.nameText:SetPoint("LEFT", 7, 0)
+    entry.nameText:SetWidth(276)
+    entry.nameText:SetJustifyH("LEFT")
+    entry.nameText:SetWordWrap(false)
+    entry:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(self.label, 1, 0.82, 0, 1, true)
+        GameTooltip:Show()
+    end)
+    entry:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
     return entry
 end
 
+local conditionLabels = {
+    MOUNTED = "Mounted", UNMOUNTED = "Unmounted",
+    ENABLED = "PvP on", DISABLED = "PvP off",
+    OUTLAND = "Outland", NON_OUTLAND = "Outside Outland",
+}
+
+local function ActionSummary(action)
+    local conditions = {}
+    local biomes = {}
+    for name, enabled in pairs(action.biomes or {}) do
+        if enabled then table.insert(biomes, name) end
+    end
+    if #biomes > 0 then
+        table.sort(biomes)
+        table.insert(conditions, table.concat(biomes, " or "))
+    end
+    for _, field in ipairs({ "mount", "pvp", "location" }) do
+        local label = conditionLabels[action[field]]
+        if label then table.insert(conditions, label) end
+    end
+    if action.stance and action.stance ~= "ANY" and action.stance ~= "" then
+        table.insert(conditions, EqManager:GetFormNameByID(action.stance) or tostring(action.stance))
+    end
+    if #conditions == 0 then return "Always" end
+    return table.concat(conditions, "  •  ")
+end
+
+local ACTION_ROW_HEIGHT = 37
+
 function EqManagerUI:RefreshEventActionsList()
-    for _, btn in ipairs(self.actionEntries) do btn:Hide() end
-    
-    local currentIndex = EqManager.Data.db.CurrentEventIndex
-    if not currentIndex then return end
-    
-    local ev = EqManager.Data:GetEvents()[currentIndex]
-    if not ev or not ev.actions then return end
-    
-    local yOffset = 0
-    local selectedFound = false
-    
-    for i, act in ipairs(ev.actions) do
+    local ev = EqManager.Data:GetEvents()[EqManager.Data.db.CurrentEventIndex]
+    if not ev then return end
+
+    if self.displayedEvent ~= ev then
+        self.actScrollFrame:SetVerticalScroll(0)
+        self.displayedEvent = ev
+    end
+    self.emptyActions:SetShown(#ev.actions == 0)
+    for i, action in ipairs(ev.actions) do
         local entry = self.actionEntries[i]
         if not entry then
-            entry = self:CreateActionEntry()
+            entry = self:CreateActionEntry(i)
             self.actionEntries[i] = entry
         end
-        
-        entry.actionIndex = i
-        local label = act.setName
-        if act.pvp == "ENABLED" then label = label .. " |cFF00FF00(PvP)|r"
-        elseif act.pvp == "DISABLED" then label = label .. " |cFFFF0000(NoPvP)|r"
-        end
-
-        if act.location == "OUTLAND" then label = label .. " |cFF00FFFF[Outland]|r"
-        elseif act.location == "NON_OUTLAND" then label = label .. " |cFFFFFF00[Azeroth]|r"
-        end
-
-        if ev.type == "SHAPESHIFT" or ev.type == "SHAPESHIFT_OUT" then
-            local stanceVal = act.stance or "ANY"
-            if stanceVal ~= "ANY" then
-                local friendlyName = EqManager:GetFormNameByID(stanceVal)
-                label = label .. " |cFFFFD100{" .. friendlyName .. "}|r"
-            else
-                label = label .. " |cFFFFD100{Any Form}|r"
-            end
-        end
-        entry.nameText:SetText(label)
-        
-        if EqManager.Data.db.CurrentActionIndex == i then
-            selectedFound = true
-            entry.selectedTex:Show()
-        else
-            entry.selectedTex:Hide()
-        end
-        
-        entry:SetPoint("TOPLEFT", self.actContent, "TOPLEFT", 0, yOffset)
+        local unequip = action.setName:match("^%[%-%] (.+)$")
+        entry.target = unequip and ("Unequip " .. unequip) or ("Equip " .. action.setName)
+        entry.nameText:SetText(entry.target)
+        entry.summary = ActionSummary(action)
+        entry.summaryText:SetText(entry.summary)
         entry:Show()
-        yOffset = yOffset - 22
     end
-    
-    self.actContent:SetHeight(math.abs(yOffset))
-    
-    if selectedFound then
-        self:RefreshActionDetails()
-    else
-        self.actionDetailsPanel:Hide()
-    end
+    for i = #ev.actions + 1, #self.actionEntries do self.actionEntries[i]:Hide() end
+    self.actContent:SetHeight(math.max(1, #ev.actions * ACTION_ROW_HEIGHT))
 end
 
-function EqManagerUI:RefreshActionDetails()
-    local eIdx = EqManager.Data.db.CurrentEventIndex
-    local aIdx = EqManager.Data.db.CurrentActionIndex
-    if not eIdx or not aIdx then return end
-    
-    local ev = EqManager.Data:GetEvents()[eIdx]
-    local act = ev.actions[aIdx]
-    if not act then return end
-    
-    self.actionDetailsPanel:Show()
-    UIDropDownMenu_SetText(self.actionTargetDropdown, act.setName)
-    UIDropDownMenu_Initialize(self.actionTargetDropdown, function(self, level)
-        local info = UIDropDownMenu_CreateInfo()
-        local sets = EqManager.Data:GetSetNames()
-        for _, name in ipairs(sets) do
-            local setObj = EqManager.Data:GetSet(name)
-            info.text = name
-            info.func = function()
-                EqManager.Data:UpdateEventAction(eIdx, aIdx, { setName = name })
-                EqManager.UI:RefreshEventActionsList()
-            end
-            UIDropDownMenu_AddButton(info)
-            
-            -- Only allow un-equipping for partial sets
-            if setObj and setObj.isPartial then
-                local unequip = "[-] " .. name
-                info.text = unequip
-                info.func = function()
-                    EqManager.Data:UpdateEventAction(eIdx, aIdx, { setName = unequip })
-                    EqManager.UI:RefreshEventActionsList()
-                end
-                UIDropDownMenu_AddButton(info)
-            end
-        end
-    end)
-    
-    local pvpLabel = "Any"
-    if act.pvp == "ENABLED" then pvpLabel = "PvP Only"
-    elseif act.pvp == "DISABLED" then pvpLabel = "Non-PvP"
-    end
-    self.actionPvpBtn:SetText(pvpLabel)
-
-    if ev.type == "MOUNT" or ev.type == "DISMOUNT" then
-        self.actionLocationLabel:Show()
-        self.actionLocationBtn:Show()
-        local locLabelText = "Any"
-        if act.location == "OUTLAND" then locLabelText = "Outland"
-        elseif act.location == "NON_OUTLAND" then locLabelText = "Non-Outland"
-        end
-        self.actionLocationBtn:SetText(locLabelText)
-    else
-        self.actionLocationLabel:Hide()
-        self.actionLocationBtn:Hide()
-    end
-
-    if ev.type == "SHAPESHIFT" or ev.type == "SHAPESHIFT_OUT" then
-        self.actionStanceLabel:Show()
-        self.actionStanceDropdown:Show()
-        
-        local currentStance = act.stance or "ANY"
-        local displayStance = currentStance
-        if currentStance == "ANY" then
-            displayStance = "Any"
-        else
-            displayStance = EqManager:GetFormNameByID(currentStance)
-        end
-        UIDropDownMenu_SetText(self.actionStanceDropdown, displayStance)
-        
-        UIDropDownMenu_Initialize(self.actionStanceDropdown, function(self, level)
-            local info = UIDropDownMenu_CreateInfo()
-            
-            -- Any Option
-            info.text = "Any"
-            info.checked = (currentStance == "ANY")
-            info.func = function()
-                EqManager.Data:UpdateEventAction(eIdx, aIdx, { stance = "ANY" })
-                EqManager.UI:RefreshEventActionsList()
-            end
-            UIDropDownMenu_AddButton(info)
-            
-            local addedForms = {}
-            
-            -- 1. Add class-specific standard stances
-            local _, playerClass = UnitClass("player")
-            local classForms = EqManager.CLASS_STANCES[playerClass]
-            if classForms then
-                for _, form in ipairs(classForms) do
-                    local formIDStr = tostring(form.id)
-                    addedForms[formIDStr] = true
-                    
-                    info.text = form.name .. " (" .. formIDStr .. ")"
-                    info.checked = (currentStance == formIDStr)
-                    info.func = function()
-                        EqManager.Data:UpdateEventAction(eIdx, aIdx, { stance = formIDStr })
-                        EqManager.UI:RefreshEventActionsList()
-                    end
-                    UIDropDownMenu_AddButton(info)
-                end
-            end
-            
-            -- 2. Add dynamically learned stances
-            if GetNumShapeshiftForms and GetShapeshiftFormInfo then
-                local numStances = GetNumShapeshiftForms()
-                for i = 1, numStances do
-                    local texture, name, isActive, isCastable, spellID = EqManager.API.GetShapeshiftFormInfo(i)
-                    if name then
-                        local formID = EqManager:GetFormIDFromStanceInfo(name, texture, spellID)
-                        if formID then
-                            local formIDStr = tostring(formID)
-                            if not addedForms[formIDStr] then
-                                addedForms[formIDStr] = true
-                                info.text = name .. " (" .. formIDStr .. ")"
-                                info.checked = (currentStance == formIDStr)
-                                info.func = function()
-                                    EqManager.Data:UpdateEventAction(eIdx, aIdx, { stance = formIDStr })
-                                    EqManager.UI:RefreshEventActionsList()
-                                end
-                                UIDropDownMenu_AddButton(info)
-                            end
-                        end
-                    end
-                end
-            end
-            
-            -- Custom Option
-            info.text = "Custom..."
-            info.checked = (currentStance ~= "ANY" and not EqManager.FORM_ID_NAMES[tonumber(currentStance) or -1])
-            info.func = function()
-                local popup = StaticPopup_Show("EQMANAGER_CUSTOM_STANCE_POPUP")
-                if popup then
-                    local editBox = popup.editBox or _G[popup:GetName().."EditBox"]
-                    if editBox then
-                        editBox:SetText(currentStance == "ANY" and "" or currentStance)
-                    end
-                end
-            end
-            UIDropDownMenu_AddButton(info)
-        end)
-    else
-        self.actionStanceLabel:Hide()
-        self.actionStanceDropdown:Hide()
-    end
-end
-
-function EqManagerUI:CreateActionEntry()
+function EqManagerUI:CreateActionEntry(index)
     local entry = CreateFrame("Button", nil, self.actContent)
-    entry:SetSize(260, 20)
-    
-    entry:SetScript("OnClick", function(self)
-        EqManager.Data.db.CurrentActionIndex = self.actionIndex
-        EqManager.UI:RefreshEventActionsList()
+    entry:SetSize(290, ACTION_ROW_HEIGHT - 1)
+    entry:SetPoint("TOPLEFT", 0, -(index - 1) * ACTION_ROW_HEIGHT)
+    entry:SetScript("OnClick", function()
+        GameTooltip:Hide()
+        EqManager.EventDialog.creatingAction = true
+        EqManager.EventDialog:ShowDialog(index)
     end)
-    
+    entry:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(self.target, 1, 0.82, 0, 1, true)
+        GameTooltip:AddLine(self.summary, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    entry:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    local background = entry:CreateTexture(nil, "BACKGROUND")
+    background:SetAllPoints()
+    background:SetColorTexture(0.34, 0.41, 0.48, index % 2 == 1 and 0.20 or 0.09)
     local highlight = entry:CreateTexture(nil, "HIGHLIGHT")
     highlight:SetAllPoints()
-    highlight:SetColorTexture(1, 1, 1, 0.1)
+    highlight:SetColorTexture(1, 0.8, 0, 0.14)
 
-    local selected = entry:CreateTexture(nil, "ARTWORK")
-    selected:SetAllPoints()
-    selected:SetColorTexture(1, 0.8, 0, 0.2)
-    entry.selectedTex = selected
-    
-    local removeBtn = CreateFrame("Button", nil, entry, "UIPanelCloseButton")
-    removeBtn:SetSize(20, 20)
-    removeBtn:SetPoint("LEFT", 0, 0)
-    removeBtn:SetScript("OnClick", function(self)
-        local currentIndex = EqManager.Data.db.CurrentEventIndex
-        if currentIndex then
-            EqManager.Data:RemoveEventAction(currentIndex, entry.actionIndex)
-            EqManager.Data.db.CurrentActionIndex = nil
-            EqManager.UI:RefreshEventActionsList()
-        end
-    end)
-    entry.removeBtn = removeBtn
-    
     entry.nameText = entry:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    entry.nameText:SetPoint("LEFT", removeBtn, "RIGHT", 5, 0)
-    
+    entry.nameText:SetPoint("TOPLEFT", 7, -4)
+    entry.nameText:SetWidth(220)
+    entry.nameText:SetWordWrap(false)
+    entry.nameText:SetJustifyH("LEFT")
+    entry.summaryText = entry:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    entry.summaryText:SetPoint("BOTTOMLEFT", 7, 4)
+    entry.summaryText:SetWidth(220)
+    entry.summaryText:SetWordWrap(false)
+    entry.summaryText:SetJustifyH("LEFT")
+
+    local edit = entry:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    edit:SetPoint("RIGHT", -30, 0)
+    edit:SetText("Edit")
+
+    local removeBtn = CreateFrame("Button", nil, entry, "UIPanelCloseButton")
+    removeBtn:SetSize(22, 22)
+    removeBtn:SetPoint("RIGHT", -2, 0)
+    removeBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Remove action")
+        GameTooltip:Show()
+    end)
+    removeBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    removeBtn:SetScript("OnClick", function()
+        GameTooltip:Hide()
+        EqManager.Data:RemoveEventAction(EqManager.Data.db.CurrentEventIndex, index)
+        EqManager.UI:RefreshEventActionsList()
+    end)
+
     return entry
 end
 
@@ -1308,40 +1106,3 @@ function EqManagerUI:CreateSetEntry(index)
 
     return entry
 end
-
-StaticPopupDialogs["EQMANAGER_CUSTOM_STANCE_POPUP"] = {
-    text = "Enter Custom Stance/Form ID:",
-    button1 = "Accept",
-    button2 = "Cancel",
-    hasEditBox = 1,
-    maxLetters = 10,
-    OnAccept = function(self)
-        local editBox = self.editBox or _G[self:GetName().."EditBox"]
-        local val = editBox and editBox:GetText()
-        if val and val ~= "" then
-            local eIdx = EqManager.Data.db.CurrentEventIndex
-            local aIdx = EqManager.Data.db.CurrentActionIndex
-            if eIdx and aIdx then
-                EqManager.Data:UpdateEventAction(eIdx, aIdx, { stance = val })
-                EqManager.UI:RefreshEventActionsList()
-            end
-        end
-    end,
-    EditBoxOnEnterPressed = function(self)
-        local parent = self:GetParent()
-        local editBox = parent.editBox or _G[parent:GetName().."EditBox"]
-        local val = editBox and editBox:GetText()
-        if val and val ~= "" then
-            local eIdx = EqManager.Data.db.CurrentEventIndex
-            local aIdx = EqManager.Data.db.CurrentActionIndex
-            if eIdx and aIdx then
-                EqManager.Data:UpdateEventAction(eIdx, aIdx, { stance = val })
-                EqManager.UI:RefreshEventActionsList()
-            end
-        end
-        parent:Hide()
-    end,
-    ShowDelay = 0,
-    whileDead = 1,
-    hideOnEscape = 1,
-}

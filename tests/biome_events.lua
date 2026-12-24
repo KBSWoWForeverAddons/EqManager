@@ -5,12 +5,13 @@ dofile("core/EqManagerEvents.lua")
 
 local build, zone, subZone = "1.15.9", "Swamp", ""
 local instance, instanceType = "", "none"
-local areaNames = { [8] = "Swamp", [36] = "Pass", [1] = "Foothills", [717] = "Dungeon" }
+local areaNames = { [8] = "Swamp", [36] = "Pass", [1] = "Foothills", [717] = "Dungeon", [440] = "Tanaris" }
 GetBuildInfo = function() return build end
 C_Map = { GetAreaInfo = function(areaID) return areaNames[areaID] end }
 GetRealZoneText = function() return zone end
 GetSubZoneText = function() return subZone end
-GetInstanceInfo = function() return instance, instanceType end
+local mapID
+GetInstanceInfo = function() return instance, instanceType, nil, nil, nil, nil, nil, mapID end
 IsInInstance = function() return instanceType ~= "none", instanceType end
 local function inactive() return false end
 IsMounted, UnitIsPVP, IsSwimming = inactive, inactive, inactive
@@ -77,3 +78,72 @@ EqManager.Options.DisableEvents = true
 subZone, instance, instanceType = "", "", "none"
 events:OnEvent("ZONE_CHANGED_NEW_AREA")
 equal(#queued, 7, "global event toggle suppresses biome actions")
+
+EqManager.Options.DisableEvents = false
+data.db.Events = {}
+queued = {}
+local mounted, taxi, pvp = false, false, false
+IsMounted = function() return mounted end
+UnitOnTaxi = function() return taxi end
+UnitIsPVP = function() return pvp end
+
+assert(data:AddEvent("MOUNT"))
+local selected = { Desert = true, Snowy = true }
+assert(data:SaveEventAction(1, nil, {
+    setName = "Travel", biomes = selected, pvp = "ENABLED", location = "NON_OUTLAND",
+}))
+selected.Desert = nil
+assert(data:GetEvents()[1].actions[1].biomes.Desert, "editing a draft must not mutate a saved biome selection")
+assert(data:AddEvent("DISMOUNT"))
+assert(data:SaveEventAction(2, nil, { setName = "[-] Travel", biomes = { Desert = true } }))
+
+local function ride(value)
+    mounted = value
+    events:OnEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+end
+
+zone = "Tanaris"
+ride(true)
+equal(#queued, 0, "mount action needs PvP as well as a qualifying biome")
+ride(false)
+equal(queued[1].action, "[-] Travel", "dismount checks its own biome filter before any zone update")
+pvp, mapID = true, 530
+ride(true)
+equal(#queued, 1, "location can veto a matching PvP and Desert mount")
+subZone, mapID = "Pass", nil
+ride(false)
+equal(#queued, 1, "Snowy subzone blocks Desert-only dismount")
+ride(true)
+equal(queued[2].action, "Travel", "either selected biome can match")
+zone, subZone = "Swamp", ""
+ride(false)
+ride(true)
+equal(#queued, 2, "mount outside both selected biomes is ignored")
+ride(false)
+zone = "Tanaris"
+ride(true)
+equal(#queued, 3, "mounting in Desert runs the action once even when Wasteland is also active")
+equal(queued[3].action, "Travel", "Desert mount equips the specified set")
+
+queued = {}
+assert(data:AddEvent("BIOME_ENTER", "Desert"))
+assert(data:SaveEventAction(3, nil, { setName = "Riding", mount = "MOUNTED" }))
+assert(data:SaveEventAction(3, nil, { setName = "Riding", mount = "UNMOUNTED" }))
+assert(not data:UpdateEventAction(3, 2, { mount = "MOUNTED" }))
+assert(data:UpdateEventAction(3, 2, { setName = "Walking" }))
+events:OnEvent("ZONE_CHANGED")
+equal(#queued, 1, "only the mounted action runs on entering Desert")
+equal(queued[1].action, "Riding", "riding into a biome checks current mount state")
+zone = "Swamp"
+events:OnEvent("ZONE_CHANGED")
+taxi, zone = true, "Tanaris"
+events:OnEvent("ZONE_CHANGED")
+equal(#queued, 2, "taxi travel counts as unmounted")
+equal(queued[2].action, "Walking", "rejected duplicate edit preserves the old mount condition")
+
+assert(data:SaveEventAction(3, nil, { setName = "Walking", mount = "UNMOUNTED", biomes = selected }))
+assert(not data:SaveEventAction(3, nil, {
+    setName = "Walking", mount = "UNMOUNTED", biomes = { Snowy = true, Desert = false },
+}))
+assert(data:UpdateEventAction(3, 3, { biomes = {}, mount = "ANY" }))
+assert(not data:AddEventAction(3, "Walking"), "cleared filters match a legacy unrestricted action")

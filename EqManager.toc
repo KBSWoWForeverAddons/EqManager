@@ -3,7 +3,7 @@
 ## IconTexture: Interface\Icons\INV_Chest_Plate04
 ## Notes: Quick switch your gear sets.
 ## Author: Gemini
-## Version: 1.18.0
+## Version: 1.19.0
 ## X-Curse-Project-ID: 1519879
 ## SavedVariables: EM_DATA, EM_AUX
 ## SavedVariablesPerCharacter: EM_CHAR_DATA
