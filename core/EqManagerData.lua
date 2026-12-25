@@ -537,13 +537,16 @@ function EqManagerData:GetSet(setName)
 end
 
 function EqManagerData:SaveSet(setName, itemStrings, opts)
+    local existing = self.db.Sets[setName]
+    local activeWhile = (opts and opts.activeWhile) or (existing and existing.activeWhile) or nil
     self.db.Sets[setName] = {
         slots = itemStrings,
         isPartial = opts and opts.isPartial or false,
         affectsHelmet = opts and opts.affectsHelmet or false,
         affectsCloak = opts and opts.affectsCloak or false,
         keepOnBaseSwap = opts and opts.keepOnBaseSwap or false,
-        autoDetect = opts and opts.autoDetect or false
+        autoDetect = opts and opts.autoDetect or false,
+        activeWhile = activeWhile,
     }
     if EqManager.Bags then
         EqManager.Bags:RefreshCache()

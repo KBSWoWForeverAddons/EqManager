@@ -566,6 +566,121 @@ function EqManagerEventDialog:Init()
     self.picker = picker
 end
 
+function EqManagerEventDialog:FormatRuleSummary(rule)
+    if not rule or not rule.enabled then return "Off" end
+    local parts = {}
+    local biomes = {}
+    for name, enabled in pairs(rule.biomes or {}) do
+        if enabled then table.insert(biomes, name) end
+    end
+    if #biomes > 0 then
+        table.sort(biomes)
+        table.insert(parts, table.concat(biomes, " or "))
+    end
+    if rule.mount == "MOUNTED" then table.insert(parts, "Mounted")
+    elseif rule.mount == "UNMOUNTED" then table.insert(parts, "Unmounted") end
+    if rule.pvp == "ENABLED" then table.insert(parts, "PvP on")
+    elseif rule.pvp == "DISABLED" then table.insert(parts, "PvP off") end
+    if rule.location == "OUTLAND" then table.insert(parts, "Outland")
+    elseif rule.location == "NON_OUTLAND" then table.insert(parts, "Outside Outland") end
+    if #parts == 0 then return "Off" end
+    return table.concat(parts, " • ")
+end
+
+function EqManagerEventDialog:ShowRuleDialog(setName)
+    local set = EqManager.Data:GetSet(setName)
+    if not set or not set.isPartial then return end
+
+    if not self.ruleFrame then
+        local rf = CreateFrame("Frame", "EqManagerRuleDialogFrame", UIParent, "BasicFrameTemplateWithInset")
+        rf:SetSize(420, 405)
+        rf:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        rf:SetFrameStrata("DIALOG")
+        rf:Hide()
+
+        rf.title = rf:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        rf.title:SetPoint("CENTER", rf.TitleBg, "CENTER", 0, 0)
+        rf.title:SetWidth(350)
+        rf.title:SetWordWrap(false)
+
+        local enableCheck = CreateFrame("CheckButton", nil, rf, "ChatConfigCheckButtonTemplate")
+        enableCheck:SetPoint("TOPLEFT", 20, -34)
+        enableCheck.text = enableCheck:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        enableCheck.text:SetPoint("LEFT", enableCheck, "RIGHT", 5, 0)
+        enableCheck.text:SetText("Auto-equip while conditions match (unequips when not)")
+        rf.enableCheck = enableCheck
+
+        rf.conditions = CreateConditions(rf)
+        rf.conditions:ClearAllPoints()
+        rf.conditions:SetPoint("TOPLEFT", 22, -64)
+
+        local saveBtn = CreateFrame("Button", nil, rf, "UIPanelButtonTemplate")
+        saveBtn:SetSize(110, 25)
+        saveBtn:SetPoint("BOTTOMRIGHT", -18, 15)
+        saveBtn:SetText("Save rule")
+        saveBtn:SetScript("OnClick", function()
+            local targetName = rf.setName
+            local targetSet = targetName and EqManager.Data:GetSet(targetName)
+            if not targetSet then
+                rf:Hide()
+                return
+            end
+            local draft = rf.conditions.draft
+            local selectedBiomes = {}
+            for name, enabled in pairs(draft.biomes or {}) do
+                if enabled then selectedBiomes[name] = true end
+            end
+            local hasBiomes = next(selectedBiomes) ~= nil
+            local hasCondition = (draft.mount and draft.mount ~= "ANY")
+                or (draft.pvp and draft.pvp ~= "ANY")
+                or (draft.location and draft.location ~= "ANY")
+                or hasBiomes
+
+            if rf.enableCheck:GetChecked() and not hasCondition then
+                print("|cFF00FFFFEqManager|r: Select at least one condition to enable the Active While rule.")
+                return
+            end
+
+            if hasCondition or rf.enableCheck:GetChecked() then
+                targetSet.activeWhile = {
+                    enabled = rf.enableCheck:GetChecked() or false,
+                    pvp = draft.pvp or "ANY",
+                    location = draft.location or "ANY",
+                    mount = draft.mount or "ANY",
+                    biomes = hasBiomes and selectedBiomes or nil,
+                }
+            else
+                targetSet.activeWhile = nil
+            end
+
+            rf:Hide()
+            if EqManager.UI and EqManager.UI.frame and EqManager.UI.frame:IsVisible() then
+                EqManager.UI:RefreshSetsList()
+            end
+            if EqManager.Events and EqManager.Events.EvaluateActiveWhileRules then
+                EqManager.Events:EvaluateActiveWhileRules("Rule Updated")
+            end
+        end)
+
+        local cancelBtn = CreateFrame("Button", nil, rf, "UIPanelButtonTemplate")
+        cancelBtn:SetSize(86, 25)
+        cancelBtn:SetPoint("RIGHT", saveBtn, "LEFT", -6, 0)
+        cancelBtn:SetText("Cancel")
+        cancelBtn:SetScript("OnClick", function() rf:Hide() end)
+
+        self.ruleFrame = rf
+    end
+
+    local rf = self.ruleFrame
+    rf.setName = setName
+    rf.title:SetText("Active While  •  " .. setName)
+    local rule = set.activeWhile or {}
+    rf.enableCheck:SetChecked(rule.enabled or false)
+    local height = rf.conditions:Load({ type = "ACTIVE_WHILE" }, rule)
+    rf:SetSize(420, height + 28)
+    rf:Show()
+end
+
 function EqManagerEventDialog:ShowDialog(actionIndex)
     local params = self.params
     wipe(params)

@@ -69,6 +69,7 @@ function EqManagerEvents:CheckMountState()
         else
             self:EvaluateBindings("DISMOUNT")
         end
+        self:EvaluateActiveWhileRules(isMounted and "Mounting" or "Dismounting")
     end
 end
 
@@ -89,6 +90,7 @@ function EqManagerEvents:CheckBiomeState(zone, subZone)
             self:EvaluateBindings("BIOME_ENTER", biome)
         end
     end
+    self:EvaluateActiveWhileRules("Biome Change")
 end
 
 local function MatchesConditions(action, eventType, subType, state)
@@ -114,6 +116,56 @@ local function MatchesConditions(action, eventType, subType, state)
         return false
     end
     return true
+end
+
+function EqManagerEvents:EvaluateActiveWhileRules(source)
+    if EqManager.Options.DisableEvents then return end
+
+    local activeRules = nil
+    for _, setName in ipairs(EqManager.Data:GetSetNames()) do
+        local set = EqManager.Data:GetSet(setName)
+        local rule = set and set.isPartial and set.activeWhile
+        if rule and rule.enabled then
+            local hasBiomes = rule.biomes and next(rule.biomes) ~= nil
+            local hasCondition = (rule.mount and rule.mount ~= "ANY")
+                or (rule.pvp and rule.pvp ~= "ANY")
+                or (rule.location and rule.location ~= "ANY")
+                or hasBiomes
+            if hasCondition then
+                activeRules = activeRules or {}
+                table.insert(activeRules, { setName = setName, rule = rule, hasBiomes = hasBiomes })
+            end
+        end
+    end
+    if not activeRules then return end
+
+    local zone = GetRealZoneText()
+    local subZone = GetSubZoneText()
+    local currentBiomes = EqManager.Biomes:GetCurrent(zone, subZone)
+
+    local state = {
+        pvp = UnitIsPVP("player"),
+        outland = self:IsInOutland(),
+        mounted = PlayerMounted(),
+        biomes = currentBiomes,
+    }
+
+    local isActiveSet = {}
+    for _, name in ipairs(EqManager.Data:GetActivePartialSets()) do
+        isActiveSet[name] = true
+    end
+
+    for _, item in ipairs(activeRules) do
+        if not item.hasBiomes or currentBiomes ~= nil then
+            local matches = MatchesConditions(item.rule, "ACTIVE_WHILE", nil, state)
+            local active = isActiveSet[item.setName] or false
+            if matches and not active then
+                EqManager.Queue:QueueSet(item.setName, source or "Active While")
+            elseif not matches and active then
+                EqManager.Queue:QueueSet("[-] " .. item.setName, source or "Active While")
+            end
+        end
+    end
 end
 
 function EqManagerEvents:EvaluateBindings(eventType, eventSubType)
@@ -242,6 +294,9 @@ function EqManagerEvents:OnSystemEvent(event, arg1, ...)
             end
         end
         self:CheckBiomeState(zone, subZone)
+        if event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_ENTERING_WORLD" then
+            self:EvaluateActiveWhileRules(event == "PLAYER_ENTERING_WORLD" and "Login" or "Zone Change")
+        end
     elseif event == "UPDATE_SHAPESHIFT_FORM" then
         self:CheckMountState() -- Catch dismounts during instant shifts
         local form = GetShapeshiftFormID()
@@ -291,6 +346,7 @@ function EqManagerEvents:OnSystemEvent(event, arg1, ...)
             else
                 self:EvaluateBindings("PVP_LEAVE")
             end
+            self:EvaluateActiveWhileRules(isPvP and "Entering PvP" or "Leaving PvP")
         end
 
         local isAFK = UnitIsAFK("player")

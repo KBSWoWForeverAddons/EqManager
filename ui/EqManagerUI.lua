@@ -258,17 +258,38 @@ function EqManagerUI:CreateMainFrame()
         end
     end)
 
+    local ruleBtn = CreateFrame("Button", nil, setSettingsFrame, "UIPanelButtonTemplate")
+    ruleBtn:SetSize(110, 22)
+    ruleBtn:SetPoint("TOPLEFT", 15, -110)
+    ruleBtn:SetText("Active While...")
+    ruleBtn:SetScript("OnClick", function()
+        local current = EqManager.Data.db.CurrentSet
+        if current and EqManager.EventDialog and EqManager.EventDialog.ShowRuleDialog then
+            EqManager.EventDialog:ShowRuleDialog(current)
+        end
+    end)
+
+    local ruleSummary = setSettingsFrame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    ruleSummary:SetPoint("LEFT", ruleBtn, "RIGHT", 8, 0)
+    ruleSummary:SetPoint("RIGHT", setSettingsFrame, "RIGHT", -15, 0)
+    ruleSummary:SetJustifyH("LEFT")
+    ruleSummary:SetWordWrap(false)
+
     cbInfoPartial:HookScript("OnClick", function(self)
         if self:GetChecked() then
             cbKeepOnBaseSwap:Show()
             cbKeepOnBaseSwap.text:Show()
             cbAutoDetect:Show()
             cbAutoDetect.text:Show()
+            ruleBtn:Show()
+            ruleSummary:Show()
         else
             cbKeepOnBaseSwap:Hide()
             cbKeepOnBaseSwap.text:Hide()
             cbAutoDetect:Hide()
             cbAutoDetect.text:Hide()
+            ruleBtn:Hide()
+            ruleSummary:Hide()
         end
     end)
 
@@ -357,6 +378,8 @@ function EqManagerUI:CreateMainFrame()
     self.cbInfoPartial = cbInfoPartial
     self.cbKeepOnBaseSwap = cbKeepOnBaseSwap
     self.cbAutoDetect = cbAutoDetect
+    self.ruleBtn = ruleBtn
+    self.ruleSummary = ruleSummary
     self.setHeader = setHeader
     
     -- === EVENTS TAB UI ===
@@ -690,12 +713,26 @@ function EqManagerUI:RefreshSetsList()
             self.cbAutoDetect:SetChecked(set.autoDetect)
             self.cbAutoDetect:Show()
             self.cbAutoDetect.text:Show()
+            if self.ruleBtn then self.ruleBtn:Show() end
+            if self.ruleSummary then
+                local summary = EqManager.EventDialog and EqManager.EventDialog.FormatRuleSummary
+                    and EqManager.EventDialog:FormatRuleSummary(set.activeWhile) or "Off"
+                self.ruleSummary:SetText(summary)
+                if set.activeWhile and set.activeWhile.enabled and summary ~= "Off" then
+                    self.ruleSummary:SetTextColor(1, 0.82, 0)
+                else
+                    self.ruleSummary:SetTextColor(0.6, 0.6, 0.6)
+                end
+                self.ruleSummary:Show()
+            end
         else
             EqManager.PaperDoll:HideSlotStateBoxes()
             self.cbKeepOnBaseSwap:Hide()
             self.cbKeepOnBaseSwap.text:Hide()
             self.cbAutoDetect:Hide()
             self.cbAutoDetect.text:Hide()
+            if self.ruleBtn then self.ruleBtn:Hide() end
+            if self.ruleSummary then self.ruleSummary:Hide() end
         end
     else
         self.cbInfoPartial:Hide()
@@ -705,6 +742,8 @@ function EqManagerUI:RefreshSetsList()
         self.cbKeepOnBaseSwap.text:Hide()
         self.cbAutoDetect:Hide()
         self.cbAutoDetect.text:Hide()
+        if self.ruleBtn then self.ruleBtn:Hide() end
+        if self.ruleSummary then self.ruleSummary:Hide() end
         EqManager.PaperDoll:HideSlotStateBoxes()
     end
 
