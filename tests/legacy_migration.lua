@@ -75,3 +75,37 @@ EM_CHAR_DATA = { Events = { { type = "MOUNT", setName = "Local" } } }
 login()
 equal(next(EM_CHAR_DATA.Sets), nil, "existing bindings alone also prevent migration")
 equal(EqManager.Data:GetEvents()[1].actions[1].setName, "Local", "existing binding is protected")
+
+-- A stale legacy copy must never overwrite the character's newer partial set.
+EM_CHAR_DATA = {
+    Sets = {
+        Base = { slots = { [13] = "item:111" } },
+        Travel = { isPartial = true, slots = { [13] = "item:222" }, autoDetect = true,
+            keepOnBaseSwap = true, activeWhile = { enabled = true, mount = "MOUNTED" } },
+    },
+    FIELD_SETS = { Travel = { FIELD_SLOTS = { [13] = "item:333" } } },
+    BaseFullSet = "Base", CurrentSet = "Travel", ActivePartialSets = { "Travel" },
+}
+login()
+local data = EqManager.Data
+equal(data:GetSet("Travel").isPartial, true, "legacy collision preserves partial status")
+equal(data:GetSet("Travel").slots[13], "item:222", "legacy collision preserves equipment")
+data:SaveSet("Travel", { [13] = "item:444" })
+data:SaveSet("Travel", { [13] = "item:555" }, { keepOnBaseSwap = false })
+login()
+local travel = data:GetSet("Travel")
+assert(travel.isPartial and travel.autoDetect and travel.activeWhile.enabled)
+equal(travel.keepOnBaseSwap, false, "explicit false overrides a saved option")
+equal(data.db.BaseFullSet, "Base", "selected partial never replaces the base")
+equal(data:GetActivePartialSets()[1], "Travel", "active partial survives reload")
+data.db.BaseFullSet = "Travel"
+login()
+equal(data.db.BaseFullSet, nil, "a stale reference cannot make a partial the base")
+assert(data:GetSet("Travel").isPartial)
+data.db.BaseFullSet = "Base"
+data:SetPartial("Base", true)
+equal(data.db.BaseFullSet, nil, "converting a base to partial clears its base designation")
+data:SetPartial("Base", false)
+login()
+equal(data:GetSet("Base").isPartial, false, "intentional full set conversion survives reload")
+equal(data:GetSet("Travel").isPartial, true, "other partial sets remain untouched")

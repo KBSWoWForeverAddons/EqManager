@@ -1,3 +1,3 @@
 # EqManager Workspace Rules
 
-- **Always deploy changes for testing:** Whenever you make code changes that need to be tested or reviewed in-game, automatically run `powershell.exe -ExecutionPolicy Bypass -File .\deploy.ps1` from the repository root before asking the user to test or reload their UI.
+- **Always deploy changes for testing:** Before asking the user to test addon changes in-game or reload their UI, deploy from the repository root. On Linux run `python3 deploy.py` for WoW Forever. On Windows run `powershell.exe -ExecutionPolicy Bypass -File .\deploy.ps1`. Check that deployment succeeds.

@@ -154,13 +154,37 @@ local function CreateConditions(frame)
     return panel
 end
 
+local function ConfigurePopup(frame)
+    -- Let ordinary windows such as bags come forward when clicked.
+    frame:SetFrameStrata("MEDIUM")
+    frame:SetToplevel(true)
+    frame:SetMovable(true)
+    frame:SetClampedToScreen(true)
+    frame:EnableMouse(true)
+    frame:RegisterForDrag("LeftButton")
+    local dragging = false
+    frame:SetScript("OnDragStart", function(self)
+        dragging = true
+        self:StartMoving()
+    end)
+    local function StopDrag(self)
+        if dragging then
+            dragging = false
+            self:StopMovingOrSizing()
+        end
+    end
+    frame:SetScript("OnDragStop", StopDrag)
+    frame:HookScript("OnHide", StopDrag)
+end
+
 function EqManagerEventDialog:Init()
     local frame = self
     local params = {}
     frame:SetSize(300, 250)
     frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    frame:SetFrameStrata("DIALOG")
+    ConfigurePopup(frame)
     frame:Hide()
+    table.insert(UISpecialFrames, frame:GetName())
     
     frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     frame.title:SetPoint("CENTER", frame.TitleBg, "CENTER", 0, 0)
@@ -188,6 +212,7 @@ function EqManagerEventDialog:Init()
     subTypeBox:SetSize(200, 20)
     subTypeBox:SetPoint("TOPLEFT", 25, -105)
     subTypeBox:SetAutoFocus(false)
+    subTypeBox:SetScript("OnEscapePressed", function() frame:Hide() end)
     subTypeBox:Hide()
     
     local subTypeDropdown = CreateFrame("Frame", "EqManagerEventSubTypeDropdown", frame, "UIDropDownMenuTemplate")
@@ -475,7 +500,7 @@ function EqManagerEventDialog:Init()
     local picker = CreateFrame("Frame", "EqManagerZonePicker", UIParent, "BasicFrameTemplateWithInset")
     picker:SetSize(250, 350)
     picker:SetPoint("CENTER")
-    picker:SetFrameStrata("FULLSCREEN_DIALOG")
+    ConfigurePopup(picker)
     picker:Hide()
     picker.title = picker:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     picker.title:SetPoint("CENTER", picker.TitleBg, "CENTER", 0, 0)
@@ -485,6 +510,7 @@ function EqManagerEventDialog:Init()
     searchBox:SetSize(210, 20)
     searchBox:SetPoint("TOPLEFT", 20, -35)
     searchBox:SetAutoFocus(false)
+    searchBox:SetScript("OnEscapePressed", function() picker:Hide() end)
 
     local scrollFrame = CreateFrame("ScrollFrame", "EqManagerZonePickerScroll", picker, "UIPanelScrollFrameTemplate")
     scrollFrame:SetPoint("TOPLEFT", 10, -65)
@@ -595,8 +621,9 @@ function EqManagerEventDialog:ShowRuleDialog(setName)
         local rf = CreateFrame("Frame", "EqManagerRuleDialogFrame", UIParent, "BasicFrameTemplateWithInset")
         rf:SetSize(420, 405)
         rf:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-        rf:SetFrameStrata("DIALOG")
+        ConfigurePopup(rf)
         rf:Hide()
+        table.insert(UISpecialFrames, rf:GetName())
 
         rf.title = rf:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         rf.title:SetPoint("CENTER", rf.TitleBg, "CENTER", 0, 0)

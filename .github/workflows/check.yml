@@ -18,3 +18,5 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y lua5.1
       - name: Check addon syntax and behavior
         run: lua5.1 tests/run.lua
+      - name: Check Linux deployment and packaging
+        run: python3 tests/deploy.py

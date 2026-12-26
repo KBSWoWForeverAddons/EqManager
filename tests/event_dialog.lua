@@ -1,17 +1,34 @@
 local equal = dofile("tests/helpers.lua")
 local function noop() end
 local frame = CreateFrame
-CreateFrame = function()
+UISpecialFrames = {}
+local searchBox
+CreateFrame = function(_, name, _, template)
     local widget = frame()
+    if name then _G[name] = widget end
+    if template == "SearchBoxTemplate" then searchBox = widget end
+    function widget:SetFrameStrata(value) self.strata = value end
+    function widget:SetToplevel(value) self.topLevel = value end
+    function widget:SetMovable(value) self.movable = value end
+    function widget:SetClampedToScreen(value) self.clamped = value end
+    function widget:EnableMouse(value) self.mouse = value end
+    function widget:RegisterForDrag(button) self.dragButton = button end
+    function widget:StartMoving() self.moving = true end
+    function widget:StopMovingOrSizing() self.moving = false end
+    function widget:GetName() return name end
     widget.CreateFontString = CreateFrame
     widget.CreateTexture = CreateFrame
     function widget:SetText(text) self.caption = text end
     function widget:GetText() return self.caption end
     function widget:GetHeight() return 158 end
     function widget:Show() self.visible = true end
-    function widget:Hide() self.visible = false end
+    function widget:Hide()
+        local shown = self.visible
+        self.visible = false
+        if shown == true then self:OnHide() end
+    end
     function widget:IsVisible() return self.visible == true end
-    return setmetatable(widget, { __index = function() return noop end })
+    return setmetatable(widget, { __index = function(_, key) if key:match("^%u") then return noop end end })
 end
 EqManager.Biomes = { Names = { "Desert", "Snowy" }, IsAvailable = function() return true end }
 dofile("core/EqManagerData.lua")
@@ -40,6 +57,14 @@ dofile("ui/EqManagerEventDialog.lua")
 local dialog = EqManagerEventDialog
 dialog:Init()
 dialog.creatingAction = false
+dialog:ShowDialog()
+dialog.picker:Show()
+searchBox:OnEscapePressed()
+assert(dialog:IsVisible() and not dialog.picker:IsVisible(), "Escape in zone search closes the picker")
+dialog.picker:Show()
+for _, name in ipairs(UISpecialFrames) do _G[name]:Hide() end
+assert(not dialog:IsVisible() and not dialog.picker:IsVisible(), "Escape closes the event dialog and picker")
+equal(#data.db.Events, 0, "Escape cancels the event")
 local function check(menu, expected, choose)
     rows = { selectedID = rawget(menu, "selectedID") }
     menu:init()
@@ -96,6 +121,11 @@ check(subtype, "1", "2")
 check(subtype, "2", "CUSTOM")
 dialog.subTypeBox:SetText("88")
 check(subtype, "CUSTOM")
+dialog.subTypeBox:OnEscapePressed()
+assert(not dialog:IsVisible() and #data.db.Events[4].actions == 0, "Escape cancels the custom form")
+dialog:ShowDialog()
+check(subtype, "ANY", "CUSTOM")
+dialog.subTypeBox:SetText("88")
 check(target, nil, "[-] Travel")
 sets = { "Combat", "Travel" }
 check(target, "[-] Travel")
@@ -151,3 +181,30 @@ local saved = data.db.Events[4].actions[2]
 equal(saved.setName, "Travel", "Edited second action")
 equal(saved.mount, "MOUNTED", "Preserved mount filter")
 assert(saved.biomes.Desert and saved.biomes.Snowy)
+
+-- The Active While editor is separate from the event/action popup.
+local travel = { isPartial = true, activeWhile = { enabled = true, mount = "MOUNTED" } }
+function data:GetSet(name) if name == "Travel" then return travel end end
+dialog:ShowRuleDialog("Travel")
+local ruleFrame = dialog.ruleFrame
+assert(ruleFrame:IsVisible())
+ruleFrame.conditions.mount:Select("UNMOUNTED")
+for _, name in ipairs(UISpecialFrames) do _G[name]:Hide() end
+assert(not ruleFrame:IsVisible(), "Escape closes Active While")
+equal(travel.activeWhile.mount, "MOUNTED", "Escape discards the draft")
+dialog:ShowRuleDialog("Travel")
+equal(ruleFrame.conditions.draft.mount, "MOUNTED", "Reopening loads the saved rule")
+
+for _, popup in ipairs({ dialog, dialog.picker, ruleFrame }) do
+    equal(popup.strata, "MEDIUM", "Popup shares normal window layer")
+    assert(popup.topLevel and popup.mouse and popup.movable and popup.clamped)
+    equal(popup.dragButton, "LeftButton", "Drag with left mouse button")
+    popup:Show()
+    popup:OnDragStart()
+    assert(popup.moving)
+    popup:OnDragStop()
+    assert(not popup.moving)
+    popup:OnDragStart()
+    popup:Hide()
+    assert(not popup.moving, "Closing mid-drag stops movement")
+end

@@ -137,3 +137,31 @@ UnequipMount()
 assert(equipped[13] == mountTrinket and equipped[14] == baseTrinket and #swaps == 0)
 
 print("Partial unequip checks passed")
+
+-- Exercise Active While through the login handler, queue and swap engine.
+dofile("core/EqManagerBiomes.lua")
+dofile("core/EqManagerEvents.lua")
+GetRealZoneText = function() return "Town" end
+GetSubZoneText = function() return "" end
+IsInInstance = function() return false, "none" end
+GetInstanceInfo = function() end
+UnitIsPVP = function() return false end
+UnitOnTaxi = function() return false end
+local mounted = true
+IsMounted = function() return mounted end
+Setup({ [13] = baseTrinket }, { [13] = baseTrinket }, { [13] = mountTrinket }, nil, {})
+EqManager.Bags.GetItemLocationForSlot = function() return "BAGS" end
+local data = EqManager.Data
+EM_CHAR_DATA = data.db
+data.db.CurrentSet = "Base"
+data:GetSet("Mount").activeWhile = { enabled = true, mount = "MOUNTED" }
+for _, riding in ipairs({ true, true, false }) do
+    mounted = riding
+    data:Init()
+    EqManager.Events:OnSystemEvent("PLAYER_ENTERING_WORLD")
+    RunTimers()
+    assert(data:GetSet("Mount").isPartial and data:GetSet("Mount").activeWhile.enabled)
+    assert(data.db.BaseFullSet == "Base" and data:GetSet("Base").slots[13] == baseTrinket)
+    assert(#data:GetActivePartialSets() == (riding and 1 or 0))
+    assert(equipped[13] == (riding and mountTrinket or baseTrinket))
+end

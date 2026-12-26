@@ -9,6 +9,8 @@
 .githooks/
 .vscode/
 *.ps1
+deploy.py
+__pycache__/
 export_commits.ps1
 wow_paths.json
 .curseignore

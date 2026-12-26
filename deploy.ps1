@@ -4,6 +4,13 @@ param([switch]$DryRun)
 $ErrorActionPreference = 'Stop'
 $SourceDir = $PSScriptRoot
 
+if ($IsLinux) {
+    $deployArgs = @()
+    if ($DryRun) { $deployArgs += '--dry-run' }
+    & python3 (Join-Path $SourceDir 'deploy.py') @deployArgs
+    exit $LASTEXITCODE
+}
+
 # Find the .toc file in the directory
 $tocFile = Get-ChildItem -Path $SourceDir -Filter "*.toc" | Select-Object -First 1
 

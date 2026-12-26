@@ -324,7 +324,7 @@ function EqManagerData:PerformMigrations(realm, char)
         print("|cFF00FFFFEqManager|r: Migrating legacy datasets to clean-room schema...")
         charStore.Sets = charStore.Sets or {}
         for setName, setData in pairs(charStore["FIELD_SETS"]) do
-            if setName and setData then
+            if setName and setData and not charStore.Sets[setName] then
                 local newSlots = {}
                 local oldSlots = setData["FIELD_SLOTS"] or {}
                 local oldStates = setData["FIELD_SLOTSTATES"] or {}
@@ -416,6 +416,10 @@ function EqManagerData:PerformMigrations(realm, char)
             end
         end
     end
+
+    -- A selected or active partial can never be the fallback for its own removal.
+    local base = charStore.Sets and charStore.Sets[charStore.BaseFullSet]
+    if base and base.isPartial then charStore.BaseFullSet = nil end
 
     -- 4. Migrate Event-level SHAPESHIFT/SHAPESHIFT_OUT conditions to Action-level conditions,
     --    and merge duplicate SHAPESHIFT/SHAPESHIFT_OUT events.
@@ -536,18 +540,25 @@ function EqManagerData:GetSet(setName)
     return self.db.Sets[setName]
 end
 
+function EqManagerData:SetPartial(setName, isPartial)
+    local set = self:GetSet(setName)
+    if not set then return end
+    set.isPartial = not not isPartial
+    if set.isPartial and self.db.BaseFullSet == setName then self.db.BaseFullSet = nil end
+end
+
 function EqManagerData:SaveSet(setName, itemStrings, opts)
-    local existing = self.db.Sets[setName]
-    local activeWhile = (opts and opts.activeWhile) or (existing and existing.activeWhile) or nil
-    self.db.Sets[setName] = {
-        slots = itemStrings,
-        isPartial = opts and opts.isPartial or false,
-        affectsHelmet = opts and opts.affectsHelmet or false,
-        affectsCloak = opts and opts.affectsCloak or false,
-        keepOnBaseSwap = opts and opts.keepOnBaseSwap or false,
-        autoDetect = opts and opts.autoDetect or false,
-        activeWhile = activeWhile,
+    local set = self.db.Sets[setName] or {
+        isPartial = false, affectsHelmet = false, affectsCloak = false,
+        keepOnBaseSwap = false, autoDetect = false,
     }
+    -- Equipment-only saves leave the set type and rule settings intact.
+    set.slots = itemStrings
+    for _, key in ipairs({ "affectsHelmet", "affectsCloak", "keepOnBaseSwap", "autoDetect", "activeWhile" }) do
+        if opts and opts[key] ~= nil then set[key] = opts[key] end
+    end
+    self.db.Sets[setName] = set
+    if opts and opts.isPartial ~= nil then self:SetPartial(setName, opts.isPartial) end
     if EqManager.Bags then
         EqManager.Bags:RefreshCache()
         if EqManager.Hooks then EqManager.Hooks:RefreshBags() end

@@ -55,11 +55,19 @@ function EqManagerUI:CreateMainFrame()
     
     local setsContainer = CreateFrame("Frame", nil, frame)
     setsContainer:SetAllPoints()
+    setsContainer:SetScript("OnHide", function()
+        local ruleFrame = EqManager.EventDialog.ruleFrame
+        if ruleFrame then ruleFrame:Hide() end
+    end)
     self.setsContainer = setsContainer
     
     local eventsContainer = CreateFrame("Frame", nil, frame)
     eventsContainer:SetAllPoints()
     eventsContainer:Hide()
+    eventsContainer:SetScript("OnHide", function()
+        -- The dialog belongs to UIParent, so hiding the Events tab won't hide it automatically.
+        EqManager.EventDialog:Hide()
+    end)
     self.eventsContainer = eventsContainer
     
     modeBtn:SetScript("OnClick", function(self)
@@ -203,7 +211,7 @@ function EqManagerUI:CreateMainFrame()
         if current then
             local set = EqManager.Data:GetSet(current)
             if set then
-                set.isPartial = self:GetChecked()
+                EqManager.Data:SetPartial(current, self:GetChecked())
                 if set.isPartial then
                     EqManager.PaperDoll:AutoDetectPartialSlots(current)
                     EqManager.PaperDoll:ShowSlotStateBoxes()

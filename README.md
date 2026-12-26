@@ -105,3 +105,21 @@ equipment auto-save and detection, character migration, GearQuipper import,
 bag inventory and item membership, event bindings, and quickslot behavior.
 For a new regression test, add a Lua file under `tests/` and list it in `tests/run.lua`.
 The behavior tests run offline. Use the in-game checks above for client behavior.
+
+## Local deployment
+
+On Linux, use Git and Python 3.9 or newer from the repository root. The script
+targets WoW Forever under Steam Proton prefix `3857424383` in your home directory.
+It verifies the files before replacing the installed `Interface/AddOns/EqManager`
+folder. Keep local edits in the repository.
+
+```sh
+python3 deploy.py --dry-run
+python3 deploy.py
+```
+
+Run `git config --local core.hooksPath .githooks` once per clone to deploy after
+each commit. On Linux the hook runs `python3 deploy.py --package`, which also
+writes `EqManager-<commit>.zip` beside the addon and removes older local hash
+archives. On Windows the hook uses `deploy.ps1` and `package.ps1`. Local packaging
+does not publish a release.
