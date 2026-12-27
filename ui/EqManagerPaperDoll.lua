@@ -249,6 +249,13 @@ function EqManagerPaperDoll:AutoDetectPartialSlots(setName)
 end
 
 function EqManagerPaperDoll:PromptSaveSet(isPartial)
+    local function SaveNewSet(name, partial)
+        if EqManager.Data:FindSetName(name) then
+            print("|cFF00FFFFEqManager|r: A set with that name already exists.")
+            return
+        end
+        self:SaveCurrentEquipmentAsSet(name, partial)
+    end
     if not StaticPopupDialogs["EQMANAGER_SAVESET"] then
         StaticPopupDialogs["EQMANAGER_SAVESET"] = {
             text = "Enter a name for the new set:",
@@ -259,7 +266,7 @@ function EqManagerPaperDoll:PromptSaveSet(isPartial)
                 local editBox = dialog.editBox or _G[dialog:GetName().."EditBox"]
                 local text = editBox and editBox:GetText()
                 if text and text ~= "" then
-                    self:SaveCurrentEquipmentAsSet(text, false)
+                    SaveNewSet(text, false)
                 end
             end,
             timeout = 0,
@@ -278,7 +285,7 @@ function EqManagerPaperDoll:PromptSaveSet(isPartial)
                 local editBox = dialog.editBox or _G[dialog:GetName().."EditBox"]
                 local text = editBox and editBox:GetText()
                 if text and text ~= "" then
-                    self:SaveCurrentEquipmentAsSet(text, true)
+                    SaveNewSet(text, true)
                 end
             end,
             timeout = 0,
@@ -339,6 +346,7 @@ local function IsTwoHandWeapon(link)
 end
 
 function EqManagerPaperDoll:SaveCurrentEquipmentAsSet(name, forcePartial)
+    name = EqManager.Data:FindSetName(name) or name
     local slotsCount = 19
     local items = {}
     local changes = {}

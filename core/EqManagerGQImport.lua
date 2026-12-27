@@ -15,7 +15,7 @@ local GQ_EVENT_MAP = {
     EVENT_COMBAT_ENTER  = "COMBAT_ENTER",
     EVENT_COMBAT_LEAVE  = "COMBAT_LEAVE",
     EVENT_ZONE_ENTER    = "ZONE_ENTER",
-    EVENT_ZONE_LEAVE    = "ZONE_ENTER",  -- EqManager doesn't have ZONE_LEAVE; best-effort
+    EVENT_ZONE_LEAVE    = "ZONE_LEAVE",
     EVENT_PVP_ENABLE    = "PVP_ENTER",
     EVENT_PVP_DISABLE   = "PVP_LEAVE",
     EVENT_AFK_ENABLE    = "AFK_ENTER",
@@ -38,6 +38,11 @@ local GQ_EVENT_MAP = {
 
 function EqManagerGQImport:Init()
     -- nothing to do here; import is user-triggered
+end
+
+local function ResolveImportedSetName(name)
+    local renames = EqManager.Data.db.CaseDuplicateRenames
+    return (renames and renames[name]) or name
 end
 
 -- Returns true if GearQuipper is loaded and has data for the current character
@@ -128,14 +133,14 @@ function EqManagerGQImport:ImportSets()
                 affectsCloak = false
             end
 
-            EqManager.Data:SaveSet(setName, slots, {
+            local saved = EqManager.Data:SaveSet(ResolveImportedSetName(setName), slots, {
                 isPartial = isPartial,
                 affectsHelmet = affectsHelmet,
                 affectsCloak = affectsCloak,
                 keepOnBaseSwap = false,
                 autoDetect = false,
             })
-            count = count + 1
+            if saved then count = count + 1 end
         end
     end
 
@@ -145,12 +150,111 @@ end
 -----------------------------------------------------------------------
 -- EVENT IMPORT
 -----------------------------------------------------------------------
+local function ResolveSubType(binding)
+    local value = binding.FIELD_SUBTYPE
+    if type(value) == "table" then
+        if value.mapID then
+            local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(value.mapID)
+            return info and info.name or tostring(value.mapID)
+        elseif value.spellId then
+            return value.name or tostring(value.spellId)
+        end
+        return value.FIELD_NAME
+    elseif type(value) == "string" or type(value) == "number" then
+        return tostring(value)
+    end
+end
+
+local function PvPFilter(binding)
+    if binding.FIELD_PVP and not binding.FIELD_PVE then return "ENABLED" end
+    if binding.FIELD_PVE and not binding.FIELD_PVP then return "DISABLED" end
+    return "ANY"
+end
+
+-- Old imports combined entry and exit actions under one ZONE_ENTER trigger.
+-- Only the original character's bindings can tell us which actions to move.
+function EqManagerGQImport:RepairZoneImports()
+    local data = EqManager.Data
+    if data.db.RepairedGQZoneImports or not GQ_DATA then return end
+    local realm = GQ_DATA[GetRealmName()]
+    local character = realm and realm[UnitName("player")]
+    local bindings = character and character.FIELD_EVENTS
+    if type(bindings) ~= "table" or not next(bindings) then return end
+
+    local exits = {}
+    for _, binding in ipairs(bindings) do
+        local kind = type(binding) == "table" and binding.FIELD_TYPE
+        if kind == "EVENT_ZONE_ENTER" or kind == "EVENT_ZONE_LEAVE" then
+            local zone, name = ResolveSubType(binding), ResolveImportedSetName(binding.FIELD_NAME)
+            if zone and zone ~= "" and name and name ~= "$PREVIOUS" and name ~= "$PREVIOUSEQUIPMENT" then
+                exits[zone] = exits[zone] or {}
+                local previous = exits[zone][name]
+                local filter = PvPFilter(binding)
+                -- An entry for the same set, or conflicting filters, makes this ambiguous.
+                if kind == "EVENT_ZONE_ENTER" or (previous ~= nil and previous ~= filter) then
+                    exits[zone][name] = false
+                else
+                    exits[zone][name] = filter
+                end
+            end
+        end
+    end
+
+    local events, destinations = data:GetEvents(), {}
+    local selected = events[data.db.CurrentEventIndex]
+    for _, event in ipairs(events) do
+        if event.type == "ZONE_LEAVE" and event.subType then destinations[event.subType] = event end
+    end
+    local moved = 0
+    for i = #events, 1, -1 do
+        local event = events[i]
+        local filters = event.type == "ZONE_ENTER" and exits[event.subType]
+        if filters and #event.actions > 0 then
+            local keep = {}
+            for _, action in ipairs(event.actions) do
+                local filter = filters[action.setName]
+                -- The importer wrote only setName and pvp. GetEvents fills in location and stance.
+                if filter and action.pvp == filter and action.location == "ANY" and action.stance == "ANY"
+                    and not action.mount and not action.biomes then
+                    local dest = destinations[event.subType]
+                    if not dest then
+                        data:AddEvent("ZONE_LEAVE", event.subType)
+                        dest = events[#events]
+                        destinations[event.subType] = dest
+                    end
+                    local exists = false
+                    for _, other in ipairs(dest.actions) do
+                        if other.setName == action.setName then exists = true break end
+                    end
+                    if not exists then table.insert(dest.actions, action) end
+                    moved = moved + 1
+                else
+                    table.insert(keep, action)
+                end
+            end
+            event.actions = keep
+            if #keep == 0 then
+                if selected == event then selected = destinations[event.subType] end
+                table.remove(events, i)
+            end
+        end
+    end
+    data.db.RepairedGQZoneImports = true
+    if moved > 0 then
+        for i, event in ipairs(events) do
+            if event == selected then data.db.CurrentEventIndex = i end
+        end
+        print(("|cFF00FFFFEqManager|r: Corrected %d GearQuipper Leave Zone action(s)."):format(moved))
+    end
+end
+
 function EqManagerGQImport:ImportEvents()
     local realm = GetRealmName()
     local char = UnitName("player")
     local gqCharData = GQ_DATA[realm][char]
     local gqEvents = gqCharData["FIELD_EVENTS"]
     if not gqEvents then return 0, 0 end
+    self:RepairZoneImports()
 
     local imported = 0
     local skipped = 0
@@ -161,35 +265,8 @@ function EqManagerGQImport:ImportEvents()
             local emType = GQ_EVENT_MAP[gqType]
 
             if emType then
-                -- Resolve subType
-                local subType = nil
-                local gqSubType = binding["FIELD_SUBTYPE"]
-                if gqSubType and type(gqSubType) == "table" then
-                    if gqSubType["mapID"] then
-                        -- Zone event: resolve mapID to zone name
-                        local mapInfo = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(gqSubType["mapID"])
-                        if mapInfo and mapInfo.name then
-                            subType = mapInfo.name
-                        else
-                            subType = tostring(gqSubType["mapID"])
-                        end
-                    elseif gqSubType["spellId"] then
-                        -- Shapeshift/stance/aura: use the form name if available, else spell ID
-                        if gqSubType["name"] then
-                            subType = gqSubType["name"]
-                        else
-                            subType = tostring(gqSubType["spellId"])
-                        end
-                    elseif gqSubType["FIELD_NAME"] then
-                        -- Script events
-                        subType = gqSubType["FIELD_NAME"]
-                    end
-                elseif gqSubType and type(gqSubType) == "string" then
-                    subType = gqSubType
-                elseif gqSubType and type(gqSubType) == "number" then
-                    subType = tostring(gqSubType)
-                end
-
+                local subType = ResolveSubType(binding)
+                local pvpFilter = PvPFilter(binding)
                 -- Translate spec names to indices for GearQuipper imports
                 if emType == "SPEC_CHANGED" and subType then
                     if string.lower(subType) == "primary" then subType = "1"
@@ -197,20 +274,8 @@ function EqManagerGQImport:ImportEvents()
                     end
                 end
 
-                -- Map PvP filter
-                local pvpFilter = "ANY"
-                local hasPVE = binding["FIELD_PVE"]
-                local hasPVP = binding["FIELD_PVP"]
-                if hasPVE and hasPVP then
-                    pvpFilter = "ANY"
-                elseif hasPVP and not hasPVE then
-                    pvpFilter = "ENABLED"
-                elseif hasPVE and not hasPVP then
-                    pvpFilter = "DISABLED"
-                end
-
                 -- Get the target set name
-                local targetSet = binding["FIELD_NAME"]
+                local targetSet = ResolveImportedSetName(binding["FIELD_NAME"])
                 if targetSet == "$PREVIOUS" or targetSet == "$PREVIOUSEQUIPMENT" then
                     -- Skip previous-set references (no equivalent in EM)
                     skipped = skipped + 1

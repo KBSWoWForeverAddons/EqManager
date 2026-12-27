@@ -67,5 +67,10 @@ backpack[2] = ring
 equal(bags:GetMissingItemsForSet("Raid", bags:GetInventoryMap()), nil, "bag copy fulfills the second slot")
 
 data:RemoveSet("Raid")
+assert(data:SaveSet("Argent EPL", { [1] = "item:101" }))
+equal(data:SaveSet("argent epl", { [1] = "item:102" }), false, "reject a capitalization-only duplicate")
+equal(data.db.Sets["argent epl"], nil, "only the original spelling is stored")
+equal(data:GetSet("ARGENT EPL").slots[1], "item:101", "case-insensitive lookup preserves the existing set")
+data:RemoveSet("argent epl")
 equal(bags:IsItemInAnySet(trinket), false, "deleting a set updates item membership")
 equal(table.concat(data:GetSetNames(), ", "), "Travel", "deleting a set updates saved order")

@@ -1,5 +1,15 @@
 # Changelog
 
+## [v1.21.0] - 2026-12-26
+
+### Added
+- Rename equipment sets from the main window and keep their equip and unequip bindings linked. Set names are now case-insensitive and unique.
+- Select multiple zones for a partial set's Active While rule. The set stays equipped while you are in any selected zone and its other conditions match.
+
+### Fixed
+- Run Leave Zone actions for the previous zone before Enter Zone actions for the destination. Moving between subzones no longer retriggers the surrounding zone.
+- Repair older GearQuipper Leave Zone imports when the original binding identifies the intended action and the imported action is unchanged.
+
 ## [v1.20.1] - 2026-12-25
 
 ### Fixed

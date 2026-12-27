@@ -19,6 +19,7 @@ local function Item(id, name)
     return "item:" .. id .. "|h[" .. (name or id) .. "]|h"
 end
 
+
 local baseTrinket = Item(1)
 local mountTrinket = Item(2, "Trinket")
 local manualTrinket = Item(3, "Trinket")
@@ -165,3 +166,26 @@ for _, riding in ipairs({ true, true, false }) do
     assert(#data:GetActivePartialSets() == (riding and 1 or 0))
     assert(equipped[13] == (riding and mountTrinket or baseTrinket))
 end
+
+-- Zone-only Active While rules also work as a group of alternatives.
+local zone = "Town"
+GetRealZoneText = function() return zone end
+Setup({ [13] = baseTrinket }, { [13] = baseTrinket }, { [13] = mountTrinket }, nil, {})
+data:GetSet("Mount").activeWhile = { enabled = true, zones = { Town = true, Woods = true } }
+EM_CHAR_DATA = data.db
+data:Init()
+local function ChangeZone(name, expected)
+    zone = name
+    EqManager.Events:OnSystemEvent("ZONE_CHANGED")
+    RunTimers()
+    assert(equipped[13] == expected)
+end
+ChangeZone("Woods", mountTrinket)
+ChangeZone("Town", mountTrinket)
+ChangeZone("", mountTrinket)
+ChangeZone("Other Town", baseTrinket)
+combat = true
+ChangeZone("Town", baseTrinket)
+assert(#queue.pendingQueue == 1)
+ChangeZone("Other Town", baseTrinket)
+assert(#queue.pendingQueue == 0)

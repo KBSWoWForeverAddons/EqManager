@@ -373,7 +373,7 @@ function EqManagerData:PerformMigrations(realm, char)
         end
 
         for setName, setData in pairs(gqSets) do
-            if type(setData) == "table" and not charStore.Sets[setName] then
+            if type(setData) == "table" and not self:FindSetName(setName) then
                 charStore.Sets[setName] = {
                     slots = setData or {},
                     isPartial = false,
@@ -389,7 +389,7 @@ function EqManagerData:PerformMigrations(realm, char)
         charStore.Sets = charStore.Sets or {}
         local gqSets = _G["GQ_DATA"][realm][char]
         for setName, setData in pairs(gqSets) do
-            if type(setData) == "table" and not charStore.Sets[setName] then
+            if type(setData) == "table" and not self:FindSetName(setName) then
                 charStore.Sets[setName] = {
                     slots = setData or {},
                     isPartial = false,
@@ -467,6 +467,83 @@ function EqManagerData:PerformMigrations(realm, char)
         end
         charStore.Events = newEvents
     end
+    self:RenameCaseDuplicateSets()
+end
+
+local function RewriteSetReferences(db, rename)
+    local function RenameAction(target)
+        if type(target) ~= "string" then return target end
+        if target:sub(1, 4) == "[-] " then
+            local name = rename(target:sub(5))
+            return name and ("[-] " .. name) or target
+        end
+        return rename(target) or target
+    end
+
+    db.CurrentSet = rename(db.CurrentSet) or db.CurrentSet
+    db.BaseFullSet = rename(db.BaseFullSet) or db.BaseFullSet
+    for _, field in ipairs({ "SetOrder", "ActivePartialSets" }) do
+        for index, name in ipairs(db[field] or {}) do
+            db[field][index] = rename(name) or name
+        end
+    end
+    for _, event in ipairs(db.Events or {}) do
+        event.setName = RenameAction(event.setName)
+        for index, action in ipairs(event.actions or {}) do
+            if type(action) == "table" then
+                action.setName = RenameAction(action.setName)
+            elseif type(action) == "string" then
+                event.actions[index] = RenameAction(action)
+            end
+        end
+    end
+
+    for _, entry in ipairs(EqManager.Queue and EqManager.Queue.pendingQueue or {}) do
+        entry.action = RenameAction(entry.action)
+    end
+end
+
+function EqManagerData:RenameCaseDuplicateSets()
+    local db = self.db
+    if not db.Sets then return end
+
+    local names, reserved = {}, {}
+    for name in pairs(db.Sets) do
+        if type(name) == "string" then
+            table.insert(names, name)
+            reserved[name:lower()] = true
+        end
+    end
+    table.sort(names)
+
+    local seen, renamed = {}, {}
+    for _, name in ipairs(names) do
+        local key = name:lower()
+        if seen[key] then
+            local suffix, replacement = 2, name .. " (2)"
+            while reserved[replacement:lower()] do
+                suffix = suffix + 1
+                replacement = name .. " (" .. suffix .. ")"
+            end
+            reserved[replacement:lower()] = true
+            renamed[name] = replacement
+            db.Sets[replacement], db.Sets[name] = db.Sets[name], nil
+        end
+        seen[key] = true
+    end
+    if not next(renamed) then return end
+
+    RewriteSetReferences(db, function(name) return renamed[name] end)
+
+    -- GearQuipper's saved bindings still refer to the original spelling.
+    db.CaseDuplicateRenames = db.CaseDuplicateRenames or {}
+    for original, current in pairs(db.CaseDuplicateRenames) do
+        db.CaseDuplicateRenames[original] = renamed[current] or current
+    end
+    for original, current in pairs(renamed) do
+        db.CaseDuplicateRenames[original] = current
+        print(("|cFF00FFFFEqManager|r: Renamed duplicate set %q to %q."):format(original, current))
+    end
 end
 
 -- Sets Data API
@@ -536,18 +613,66 @@ function EqManagerData:MoveSet(setName, direction)
     order[idx], order[targetIdx] = order[targetIdx], order[idx]
 end
 
+function EqManagerData:FindSetName(setName)
+    if type(setName) ~= "string" or not self.db.Sets then return end
+    if self.db.Sets[setName] then return setName end
+    local match, canonical = setName:lower(), nil
+    for name in pairs(self.db.Sets) do
+        if type(name) == "string" and name:lower() == match and (not canonical or name < canonical) then
+            canonical = name
+        end
+    end
+    return canonical
+end
+
 function EqManagerData:GetSet(setName)
-    return self.db.Sets[setName]
+    return self.db.Sets[self:FindSetName(setName)]
+end
+
+function EqManagerData:RenameSet(oldName, newName)
+    oldName = self:FindSetName(oldName)
+    if not oldName then return false, "The set no longer exists." end
+
+    newName = type(newName) == "string" and newName:match("^%s*(.-)%s*$") or ""
+    if newName == "" then return false, "Enter a set name." end
+    if newName:sub(1, 4) == "[-] " then return false, "Choose a set name without the unequip prefix." end
+    local existing = self:FindSetName(newName)
+    if existing and existing ~= oldName then return false, "A set with that name already exists." end
+    if newName == oldName then return true end
+
+    local db = self.db
+    local oldKey = oldName:lower()
+    local function RenameReference(name)
+        if type(name) == "string" and name:lower() == oldKey then return newName end
+    end
+    RewriteSetReferences(db, RenameReference)
+    db.Sets[newName], db.Sets[oldName] = db.Sets[oldName], nil
+
+    -- Keep old GearQuipper imports pointing at the same set across repeated renames.
+    db.CaseDuplicateRenames = db.CaseDuplicateRenames or {}
+    for original, current in pairs(db.CaseDuplicateRenames) do
+        db.CaseDuplicateRenames[original] = RenameReference(current) or current
+    end
+    db.CaseDuplicateRenames[oldName] = newName
+
+    if EqManager.Bags then
+        EqManager.Bags:RefreshCache()
+        if EqManager.Hooks then EqManager.Hooks:RefreshBags() end
+    end
+    return true
 end
 
 function EqManagerData:SetPartial(setName, isPartial)
-    local set = self:GetSet(setName)
-    if not set then return end
+    setName = self:FindSetName(setName)
+    if not setName then return end
+    local set = self.db.Sets[setName]
     set.isPartial = not not isPartial
     if set.isPartial and self.db.BaseFullSet == setName then self.db.BaseFullSet = nil end
 end
 
 function EqManagerData:SaveSet(setName, itemStrings, opts)
+    local existing = self:FindSetName(setName)
+    if existing and existing ~= setName then return false end
     local set = self.db.Sets[setName] or {
         isPartial = false, affectsHelmet = false, affectsCloak = false,
         keepOnBaseSwap = false, autoDetect = false,
@@ -563,9 +688,12 @@ function EqManagerData:SaveSet(setName, itemStrings, opts)
         EqManager.Bags:RefreshCache()
         if EqManager.Hooks then EqManager.Hooks:RefreshBags() end
     end
+    return true
 end
 
 function EqManagerData:RemoveSet(setName)
+    setName = self:FindSetName(setName)
+    if not setName then return end
     self.db.Sets[setName] = nil
     if EqManager.Bags then
         EqManager.Bags:RefreshCache()
@@ -661,6 +789,9 @@ function EqManagerData:SaveEventAction(eventIndex, actionIndex, changes)
     for key, value in pairs(ev.actions[actionIndex] or {}) do action[key] = value end
     for key, value in pairs(changes) do action[key] = value end
     if not action.setName then return false end
+    local unequip = action.setName:sub(1, 4) == "[-] "
+    local canonical = self:FindSetName(unequip and action.setName:sub(5) or action.setName)
+    if canonical then action.setName = unequip and ("[-] " .. canonical) or canonical end
     if action.biomes then
         local selected = {}
         for name, enabled in pairs(action.biomes) do
@@ -669,7 +800,8 @@ function EqManagerData:SaveEventAction(eventIndex, actionIndex, changes)
         action.biomes = next(selected) and selected or nil
     end
     for i, other in ipairs(ev.actions) do
-        if i ~= actionIndex and other.setName == action.setName and SameConditions(other, action) then
+        if i ~= actionIndex and other.setName and other.setName:lower() == action.setName:lower()
+            and SameConditions(other, action) then
             return false
         end
     end

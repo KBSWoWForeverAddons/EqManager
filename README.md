@@ -13,8 +13,10 @@ EqManager is inspired by the **GearQuipper** addon. While it draws inspiration f
 - **Base Set Re-equip**: Click the base set label or checkbox to clear all partials and reset to your base gear configuration.
 - **Auto-Detect Notifications**: Chat messages alert you when a partial set is detected as equipped or unequipped.
 - **Custom Sorting**: Reorder your equipment sets manually using dedicated Up/Down buttons in the main UI.
+- **Rename Set**: Select a set and click **Rename set...**. EqManager updates its event bindings, including unequip actions. Set names are case-insensitive and must be unique.
 - **Per-Character Settings**: Each character maintains its own independent configuration, including auto-update preferences and UI options.
 - **GearQuipper Import**: Seamlessly migrate all your sets, partial slots, and event bindings from GearQuipper with a single click.
+- On login, EqManager uses the original GearQuipper bindings, when available, to repair old Leave Zone imports. It keeps entries whose original direction is ambiguous or whose action was edited.
 
 
 ### Equipment Queue & State Machine
@@ -28,7 +30,8 @@ EqManager is inspired by the **GearQuipper** addon. While it draws inspiration f
 
 ### Automated Event Engine
 Trigger automatic set swaps based on:
-- **Zone Transitions**: Entering or leaving specific zones, Battlegrounds, or Arenas.
+- **Zone Transitions**: **Leave Zone** runs for the previous zone before **Enter Zone** runs for your destination. Login and UI reload only trigger entry. Moving between subzones doesn't retrigger the surrounding zone. Bindings for a specific subzone match its full name. Battlegrounds have separate enter and leave events.
+- **Active While**: For a partial set, open **Active While**, enable the rule, and use **Current Zone** to search and select zones. The set equips in any selected zone and unequips after you leave them all. Other conditions on the same rule must also match. An empty selection allows any zone.
 - **Biome Transitions (WoW Forever)**: Create an **Enter Biome** event for the gear you want in a biome, and a **Leave Biome** event for the gear you want afterward. Pick a biome and add a set action to each event. Areas can have multiple biomes, and a known subzone can have different biomes from its zone. Enter events also run on login or UI reload for the current biomes.
 - **Player States**: Mounting/Dismounting, entering Stealth, or going AFK.
 - **Environment States**: Trigger swaps when Submerging or Emerging from water.

@@ -27,9 +27,9 @@ EqManager.Engine = {
 local queue = EqManager.Queue
 queue:Init()
 queue:QueueSet("Mount", "Mounting")
-queue:QueueSet("Mount", "Duplicate")
+queue:QueueSet("mount", "Duplicate with different casing")
 equal(#queue.pendingQueue, 1, "duplicate partial action is coalesced")
-queue:QueueSet("[-] Mount", "Dismounting")
+queue:QueueSet("[-] MOUNT", "Dismounting")
 equal(#queue.pendingQueue, 0, "opposing partial actions cancel")
 queue:QueueSet("[-] Base", "Manual")
 equal(#queue.pendingQueue, 0, "a full set cannot be unequipped")

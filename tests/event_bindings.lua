@@ -91,3 +91,59 @@ afk = false
 events:Init()
 equal(actions[10].action, "[-] Away", "cleared AFK during reload runs the leave action")
 equal(data.db.LastAFKState, false, "cleared AFK state is saved")
+
+dofile("core/EqManagerBiomes.lua")
+local zone, subZone = "Durotar", "Razor Hill"
+GetRealZoneText = function() return zone end
+GetSubZoneText = function() return subZone end
+IsInInstance = function() return false, "none" end
+actions = {}
+bind("ZONE_ENTER", "Durotar", "Travel")
+bind("ZONE_LEAVE", "Durotar", "[-] Travel")
+bind("ZONE_ENTER", "Orgrimmar", "City")
+bind("ZONE_LEAVE", "Orgrimmar", "[-] City")
+
+events:OnEvent("PLAYER_ENTERING_WORLD")
+equal(#actions, 1, "login inside a subzone only enters the current zone")
+equal(actions[1].action, "Travel", "login matches the surrounding zone")
+subZone = "Gates of Orgrimmar"
+events:OnEvent("ZONE_CHANGED_INDOORS")
+subZone = ""
+events:OnEvent("ZONE_CHANGED")
+events:OnEvent("ZONE_CHANGED_NEW_AREA")
+equal(#actions, 1, "indoor, subzone and duplicate updates do not retrigger the zone")
+
+zone = ""
+events:OnEvent("ZONE_CHANGED_NEW_AREA")
+zone = nil
+events:OnEvent("PLAYER_ENTERING_WORLD")
+equal(#actions, 1, "loading does not cause an early exit")
+zone, subZone = "Orgrimmar", "Valley of Strength"
+events:OnEvent("PLAYER_ENTERING_WORLD")
+events:OnEvent("ZONE_CHANGED_NEW_AREA")
+equal(#actions, 3, "a transition fires each binding once")
+equal(actions[2].action, "[-] Travel", "the old zone's leave action runs first")
+equal(actions[2].source, "Leaving Durotar", "leave source names the previous zone")
+equal(actions[3].action, "City", "the destination's enter action runs last")
+equal(actions[3].source, "Entering Orgrimmar", "enter source names the new zone")
+
+bind("ZONE_LEAVE", nil, "Any exit")
+bind("ZONE_ENTER", "The Drag", "Market")
+bind("ZONE_LEAVE", "The Drag", "[-] Market")
+subZone = "The Drag"
+events:OnEvent("ZONE_CHANGED")
+equal(#actions, 4, "a named subzone still works without triggering a generic zone exit")
+equal(actions[4].action, "Market", "subzone action matches by name")
+subZone = "Valley of Strength"
+events:OnEvent("ZONE_CHANGED")
+equal(actions[5].source, "Leaving The Drag", "a named subzone exit uses the old subzone")
+EqManager.Options.DisableEvents = true
+zone, subZone = "Durotar", ""
+events:OnEvent("ZONE_CHANGED_NEW_AREA")
+equal(#actions, 5, "disabled events suppress zone actions")
+EqManager.Options.DisableEvents = false
+zone = "Orgrimmar"
+events:OnEvent("ZONE_CHANGED_NEW_AREA")
+equal(actions[6].source, "Leaving Durotar", "zone tracking continues while events are disabled")
+equal(actions[7].action, "Any exit", "an unfiltered exit runs on a zone change")
+equal(#actions, 8, "a return trip fires both exit bindings and one entry")

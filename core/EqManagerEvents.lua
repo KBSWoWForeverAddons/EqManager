@@ -73,6 +73,29 @@ function EqManagerEvents:CheckMountState()
     end
 end
 
+function EqManagerEvents:CheckZoneState(zone, subZone)
+    -- Loading screens can temporarily clear the zone name.
+    if not zone or zone == "" then return end
+    if subZone == "" or subZone == zone then subZone = nil end
+
+    local previous, previousSubZone = self.lastZone, self.lastSubZone
+    if zone == previous and subZone == previousSubZone then return end
+    self.lastZone, self.lastSubZone = zone, subZone
+
+    -- Run exits first so the destination's gear takes priority.
+    if previousSubZone then
+        self:EvaluateBindings("ZONE_LEAVE", previousSubZone, true)
+    end
+    if zone ~= previous then
+        if previous then self:EvaluateBindings("ZONE_LEAVE", previous) end
+        self:EvaluateBindings("ZONE_ENTER", zone)
+    end
+    if subZone then
+        self:EvaluateBindings("ZONE_ENTER", subZone, true)
+    end
+    return zone ~= previous
+end
+
 function EqManagerEvents:CheckBiomeState(zone, subZone)
     local current = EqManager.Biomes:GetCurrent(zone, subZone)
     local previous = self.lastBiomes
@@ -90,7 +113,7 @@ function EqManagerEvents:CheckBiomeState(zone, subZone)
             self:EvaluateBindings("BIOME_ENTER", biome)
         end
     end
-    self:EvaluateActiveWhileRules("Biome Change")
+    return true
 end
 
 local function MatchesConditions(action, eventType, subType, state)
@@ -127,13 +150,14 @@ function EqManagerEvents:EvaluateActiveWhileRules(source)
         local rule = set and set.isPartial and set.activeWhile
         if rule and rule.enabled then
             local hasBiomes = rule.biomes and next(rule.biomes) ~= nil
+            local hasZones = rule.zones and next(rule.zones) ~= nil
             local hasCondition = (rule.mount and rule.mount ~= "ANY")
                 or (rule.pvp and rule.pvp ~= "ANY")
                 or (rule.location and rule.location ~= "ANY")
-                or hasBiomes
+                or hasBiomes or hasZones
             if hasCondition then
                 activeRules = activeRules or {}
-                table.insert(activeRules, { setName = setName, rule = rule, hasBiomes = hasBiomes })
+                table.insert(activeRules, { setName = setName, rule = rule, hasBiomes = hasBiomes, hasZones = hasZones })
             end
         end
     end
@@ -155,9 +179,16 @@ function EqManagerEvents:EvaluateActiveWhileRules(source)
         isActiveSet[name] = true
     end
 
+    -- Include pending swaps so a rule reversing during combat cancels the queued action.
+    for _, entry in ipairs(EqManager.Queue.pendingQueue or {}) do
+        local removing = entry.action:sub(1, 4) == "[-] "
+        isActiveSet[removing and entry.action:sub(5) or entry.action] = not removing
+    end
+
     for _, item in ipairs(activeRules) do
-        if not item.hasBiomes or currentBiomes ~= nil then
-            local matches = MatchesConditions(item.rule, "ACTIVE_WHILE", nil, state)
+        if (not item.hasBiomes or currentBiomes ~= nil) and (not item.hasZones or (zone and zone ~= "")) then
+            local matches = (not item.hasZones or item.rule.zones[zone])
+                and MatchesConditions(item.rule, "ACTIVE_WHILE", nil, state)
             local active = isActiveSet[item.setName] or false
             if matches and not active then
                 EqManager.Queue:QueueSet(item.setName, source or "Active While")
@@ -168,13 +199,14 @@ function EqManagerEvents:EvaluateActiveWhileRules(source)
     end
 end
 
-function EqManagerEvents:EvaluateBindings(eventType, eventSubType)
+function EqManagerEvents:EvaluateBindings(eventType, eventSubType, isSubZone)
     if EqManager.Options.DisableEvents then return end
     
     local eventSources = {
         COMBAT_ENTER = "Entering Combat",
         COMBAT_LEAVE = "Leaving Combat",
         ZONE_ENTER = "Zone Change",
+        ZONE_LEAVE = "Leaving Zone",
         BIOME_ENTER = "Entering Biome",
         BIOME_LEAVE = "Leaving Biome",
         SHAPESHIFT = "Shapeshift",
@@ -203,6 +235,8 @@ function EqManagerEvents:EvaluateBindings(eventType, eventSubType)
         -- Avoid redundant info like "Zone Change (Orgrimmar)" if we can just say "Entering Orgrimmar"
         if eventType == "ZONE_ENTER" then
             sourceStr = "Entering " .. eventSubType
+        elseif eventType == "ZONE_LEAVE" then
+            sourceStr = "Leaving " .. eventSubType
         elseif eventType == "SHAPESHIFT" then
             sourceStr = "Shapeshift: " .. EqManager:GetFormNameByID(eventSubType)
         elseif eventType == "SHAPESHIFT_OUT" then
@@ -219,7 +253,10 @@ function EqManagerEvents:EvaluateBindings(eventType, eventSubType)
     for _, ev in ipairs(events) do
         if ev.type == eventType then
             local match = true
-            if eventType == "BIOME_ENTER" or eventType == "BIOME_LEAVE" then
+            if isSubZone then
+                -- A subzone like "Gates of Orgrimmar" must not trigger "Orgrimmar".
+                match = string.lower(ev.subType or "") == string.lower(eventSubType)
+            elseif eventType == "BIOME_ENTER" or eventType == "BIOME_LEAVE" then
                 match = ev.subType == eventSubType
             elseif ev.subType and ev.subType ~= "" then
                 local subMatch = false
@@ -271,12 +308,12 @@ function EqManagerEvents:OnSystemEvent(event, arg1, ...)
            event == "UNIT_SPELLCAST_CHANNEL_STOP" then
         if arg1 == "player" then EqManager.Queue:SetCastingLockdown(false) end
     elseif event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" or event == "PLAYER_ENTERING_WORLD" then
+        if event == "PLAYER_ENTERING_WORLD" and EqManager.GQImport then
+            EqManager.GQImport:RepairZoneImports()
+        end
         local zone = GetRealZoneText()
         local subZone = GetSubZoneText()
-        local area = (subZone and subZone ~= "") and subZone or zone
-        if area then
-            self:EvaluateBindings("ZONE_ENTER", area)
-        end
+        local zoneChanged = self:CheckZoneState(zone, subZone)
         -- Battleground detection
         local inBG = false
         if C_PvP and C_PvP.IsBattleground then
@@ -293,9 +330,11 @@ function EqManagerEvents:OnSystemEvent(event, arg1, ...)
                 self:EvaluateBindings("BG_LEAVE")
             end
         end
-        self:CheckBiomeState(zone, subZone)
-        if event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_ENTERING_WORLD" then
+        local biomeChanged = self:CheckBiomeState(zone, subZone)
+        if zoneChanged or event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_ENTERING_WORLD" then
             self:EvaluateActiveWhileRules(event == "PLAYER_ENTERING_WORLD" and "Login" or "Zone Change")
+        elseif biomeChanged then
+            self:EvaluateActiveWhileRules("Biome Change")
         end
     elseif event == "UPDATE_SHAPESHIFT_FORM" then
         self:CheckMountState() -- Catch dismounts during instant shifts

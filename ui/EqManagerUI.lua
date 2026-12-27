@@ -180,6 +180,15 @@ function EqManagerUI:CreateMainFrame()
             EqManager.UI:RefreshSetsList()
         end
     end)
+
+    local renameBtn = CreateFrame("Button", nil, setsContainer, "UIPanelButtonTemplate")
+    renameBtn:SetSize(90, 22)
+    renameBtn:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 15, 35)
+    renameBtn:SetText("Rename set...")
+    renameBtn:SetScript("OnClick", function()
+        self:PromptRenameSet()
+    end)
+    self.renameBtn = renameBtn
     
     self.setEntries = {}
 
@@ -634,6 +643,48 @@ function EqManagerUI:InstallRepositionHooks()
     end
 end
 
+function EqManagerUI:PromptRenameSet()
+    local data = EqManager.Data
+    local name = data.db.CurrentSet
+    local set = data:GetSet(name)
+    if not set then return end
+
+    StaticPopupDialogs["EQMANAGER_RENAME_SET"] = StaticPopupDialogs["EQMANAGER_RENAME_SET"] or {
+        text = "Enter a new name for this set.",
+        button1 = "Rename",
+        button2 = "Cancel",
+        hasEditBox = true,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+        OnShow = function(dialog, target)
+            target = target or dialog.data
+            local edit = dialog.editBox or _G[dialog:GetName() .. "EditBox"]
+            edit:SetText(target.name)
+            edit:HighlightText()
+            edit:SetFocus()
+        end,
+        OnAccept = function(dialog, target)
+            target = target or dialog.data
+            if data:GetSet(target.name) ~= target.set then return end
+            local edit = dialog.editBox or _G[dialog:GetName() .. "EditBox"]
+            local ok, message = data:RenameSet(target.name, edit:GetText())
+            if not ok then
+                print("|cFF00FFFFEqManager|r: " .. message)
+                return true
+            end
+            local editor = EqManager.EventDialog
+            if editor and editor:IsVisible() then editor:Hide() end
+            if editor and editor.ruleFrame and editor.ruleFrame:IsVisible() then editor.ruleFrame:Hide() end
+            self:RefreshSetsList()
+            self:RefreshEventsList()
+            if EqManager.PaperDoll then EqManager.PaperDoll:UpdateHighlights() end
+        end,
+    }
+    StaticPopup_Show("EQMANAGER_RENAME_SET", nil, nil, { name = name, set = set })
+end
+
 function EqManagerUI:RefreshSetsList()
     if not self.frame or not self.frame:IsVisible() or self.currentMode ~= "SETS" then return end
     
@@ -705,6 +756,7 @@ function EqManagerUI:RefreshSetsList()
     end
     
     self.content:SetHeight(math.abs(yOffset))
+    if self.renameBtn then self.renameBtn:SetEnabled(currentFound) end
     
     if currentFound then
         local set = EqManager.Data:GetSet(EqManager.Data.db.CurrentSet)

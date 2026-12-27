@@ -10,6 +10,7 @@ local EVENT_TYPES = {
     { label = "Enter Combat", value = "COMBAT_ENTER" },
     { label = "Leave Combat", value = "COMBAT_LEAVE" },
     { label = "Enter Zone", value = "ZONE_ENTER" },
+    { label = "Leave Zone", value = "ZONE_LEAVE" },
     { label = "Shapeshift / Stance", value = "SHAPESHIFT" },
     { label = "Leave Shapeshift", value = "SHAPESHIFT_OUT" },
     { label = "Enter Stealth", value = "STEALTH_ENTER" },
@@ -32,8 +33,8 @@ local EVENT_TYPES = {
 }
 
 if EqManager.Biomes:IsAvailable() then
-    table.insert(EVENT_TYPES, 4, { label = "Enter Biome", value = "BIOME_ENTER" })
-    table.insert(EVENT_TYPES, 5, { label = "Leave Biome", value = "BIOME_LEAVE" })
+    table.insert(EVENT_TYPES, 5, { label = "Enter Biome", value = "BIOME_ENTER" })
+    table.insert(EVENT_TYPES, 6, { label = "Leave Biome", value = "BIOME_LEAVE" })
 end
 
 local function IsBiomeEvent(eventType)
@@ -257,46 +258,34 @@ function EqManagerEventDialog:Init()
     cancel:SetText("Cancel")
     cancel:SetScript("OnClick", function() frame:Hide() end)
 
-    -- Zone Loading Logic
-    local function GetZoneChildrenSorted()
-        local zones = {}
-        -- Top-level parent map IDs (World, Outland, Northrend, Pandaria, Draenor, etc.)
-        local parents = { 947, 1945, 113, 424, 572, 619, 875, 876, 1550, 1978 }
-        
+    local function GetZoneNames(selected)
+        local names, seenNames, visited = {}, {}, {}
+        local function Add(name)
+            if name and name ~= "" and not seenNames[name] then
+                seenNames[name] = true
+                table.insert(names, name)
+            end
+        end
+        local function Scan(mapID)
+            if visited[mapID] then return end
+            visited[mapID] = true
+            for _, map in ipairs(C_Map.GetMapChildrenInfo(mapID) or {}) do
+                if map.mapType == 3 then Add(map.name)
+                elseif map.mapType == 2 then Scan(map.mapID) end
+            end
+        end
         if C_Map and C_Map.GetMapChildrenInfo then
-            local function scan(mapID)
-                local children = C_Map.GetMapChildrenInfo(mapID)
-                if children then
-                    for _, v in ipairs(children) do
-                        if v.mapType == 3 then -- MapType 3 is "Zone"
-                            table.insert(zones, v)
-                        elseif v.mapType == 2 then -- MapType 2 is "Continent"
-                            scan(v.mapID) -- Recurse into continents
-                        end
-                    end
-                end
-            end
-            
-            for _, pId in ipairs(parents) do
-                scan(pId)
-            end
+            for _, id in ipairs({ 947, 1945, 113, 424, 572, 619, 875, 876, 1550, 1978 }) do Scan(id) end
         end
-
-        -- Always ensure current zone is in the list if available
-        local currentMapId = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
-        if currentMapId then
-            local info = C_Map.GetMapInfo(currentMapId)
-            if info then
-                local exists = false
-                for _, z in ipairs(zones) do
-                    if z.mapID == info.mapID then exists = true break end
-                end
-                if not exists then table.insert(zones, info) end
-            end
+        Add(GetRealZoneText())
+        if not selected and C_Map and C_Map.GetBestMapForUnit and C_Map.GetMapInfo then
+            local id = C_Map.GetBestMapForUnit("player")
+            local map = id and C_Map.GetMapInfo(id)
+            if map then Add(map.name) end
         end
-
-        table.sort(zones, function(a, b) return (a.name or "") < (b.name or "") end)
-        return zones
+        for name in pairs(selected or {}) do Add(name) end
+        table.sort(names)
+        return names
     end
 
     -- Dropdown Initializers
@@ -315,7 +304,7 @@ function EqManagerEventDialog:Init()
                 zonePickerBtn:Hide()
                 subTypeLabel:SetPoint("TOPLEFT", 20, -90)
                 subTypeDropdown:SetPoint("TOPLEFT", 10, -105)
-                if ev.value == "ZONE_ENTER" then
+                if ev.value == "ZONE_ENTER" or ev.value == "ZONE_LEAVE" then
                     subTypeLabel:SetText("Zone")
                     subTypeLabel:Show()
                     subTypeBox:Hide()
@@ -520,7 +509,28 @@ function EqManagerEventDialog:Init()
     scrollContent:SetSize(210, 1)
     scrollFrame:SetScrollChild(scrollContent)
 
-    local zoneButtons = {}
+    local zoneButtons, zoneNames = {}, {}
+    local selectedZones, onZonesChanged
+
+    local done = CreateFrame("Button", nil, picker, "UIPanelButtonTemplate")
+    done:SetSize(80, 22)
+    done:SetPoint("BOTTOMRIGHT", -14, 12)
+    done:SetText("Done")
+    done:SetScript("OnClick", function() picker:Hide() end)
+    local clear = CreateFrame("Button", nil, picker, "UIPanelButtonTemplate")
+    clear:SetSize(80, 22)
+    clear:SetPoint("BOTTOMLEFT", 14, 12)
+    clear:SetText("Clear all")
+
+    local function UpdateZoneButton(btn)
+        local prefix = selectedZones and (selectedZones[btn.zoneName] and "[x] " or "[ ] ") or ""
+        btn:SetText(prefix .. btn.zoneName)
+    end
+    clear:SetScript("OnClick", function()
+        wipe(selectedZones)
+        for _, btn in ipairs(zoneButtons) do UpdateZoneButton(btn) end
+        onZonesChanged()
+    end)
     local function GetOrCreateZoneButton(index)
         if zoneButtons[index] then return zoneButtons[index] end
         local btn = CreateFrame("Button", nil, scrollContent)
@@ -537,9 +547,15 @@ function EqManagerEventDialog:Init()
         tex:SetColorTexture(1, 1, 1, 0.1)
         
         btn:SetScript("OnClick", function()
-            params.selectedSubType = btn.zoneName
-            zonePickerBtn:SetText(btn.zoneName)
-            picker:Hide()
+            if selectedZones then
+                selectedZones[btn.zoneName] = not selectedZones[btn.zoneName] or nil
+                UpdateZoneButton(btn)
+                onZonesChanged()
+            else
+                params.selectedSubType = btn.zoneName
+                zonePickerBtn:SetText(btn.zoneName)
+                picker:Hide()
+            end
         end)
         
         zoneButtons[index] = btn
@@ -547,33 +563,40 @@ function EqManagerEventDialog:Init()
     end
 
     local function RefreshPicker()
-        local filter = searchBox:GetText():lower()
-        local zones = GetZoneChildrenSorted()
+        local filter = (searchBox:GetText() or ""):lower()
         local yOffset = 0
         local count = 0
         
         for _, btn in ipairs(zoneButtons) do btn:Hide() end
         
-        for _, zone in ipairs(zones) do
-            if filter == "" or zone.name:lower():find(filter, 1, true) then
+        for _, name in ipairs(zoneNames) do
+            if name:lower():find(filter, 1, true) then
                 count = count + 1
                 local btn = GetOrCreateZoneButton(count)
-                btn.zoneName = zone.name
-                btn:SetText(zone.name)
+                btn.zoneName = name
+                UpdateZoneButton(btn)
+                btn:ClearAllPoints()
                 btn:SetPoint("TOPLEFT", 0, yOffset)
                 btn:Show()
                 yOffset = yOffset - 20
             end
         end
-        scrollContent:SetHeight(math.abs(yOffset))
+        scrollContent:SetHeight(math.max(1, math.abs(yOffset)))
+        scrollFrame:SetVerticalScroll(0)
     end
 
     searchBox:SetScript("OnTextChanged", RefreshPicker)
-    zonePickerBtn:SetScript("OnClick", function()
+    function picker:Open(selection, onChanged)
+        selectedZones, onZonesChanged = selection, onChanged
+        zoneNames = GetZoneNames(selection)
+        done:SetShown(selection ~= nil)
+        clear:SetShown(selection ~= nil)
+        scrollFrame:SetPoint("BOTTOMRIGHT", -30, selection and 42 or 10)
         picker:Show()
         searchBox:SetText("")
         RefreshPicker()
-    end)
+    end
+    zonePickerBtn:SetScript("OnClick", function() picker:Open() end)
 
     frame:HookScript("OnHide", function()
         picker:Hide()
@@ -595,6 +618,12 @@ end
 function EqManagerEventDialog:FormatRuleSummary(rule)
     if not rule or not rule.enabled then return "Off" end
     local parts = {}
+    local zones = {}
+    for name in pairs(rule.zones or {}) do table.insert(zones, name) end
+    if #zones > 0 then
+        table.sort(zones)
+        table.insert(parts, table.concat(zones, " or "))
+    end
     local biomes = {}
     for name, enabled in pairs(rule.biomes or {}) do
         if enabled then table.insert(biomes, name) end
@@ -639,7 +668,27 @@ function EqManagerEventDialog:ShowRuleDialog(setName)
 
         rf.conditions = CreateConditions(rf)
         rf.conditions:ClearAllPoints()
-        rf.conditions:SetPoint("TOPLEFT", 22, -64)
+        rf.conditions:SetPoint("TOPLEFT", 22, -94)
+
+        local zoneLabel = rf:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        zoneLabel:SetPoint("TOPLEFT", 22, -67)
+        zoneLabel:SetText("Current Zone")
+        local zoneButton = CreateFrame("Button", nil, rf, "UIPanelButtonTemplate")
+        zoneButton:SetPoint("TOPLEFT", 121, -63)
+        zoneButton:SetSize(275, 23)
+        function rf:UpdateZoneButton()
+            local count, name = 0, nil
+            for zone in pairs(self.conditions.draft.zones) do
+                count, name = count + 1, zone
+            end
+            zoneButton:SetText(count == 0 and "Any zone (select zones…)"
+                or count == 1 and name or count .. " zones selected")
+        end
+        zoneButton:SetScript("OnClick", function()
+            self.picker:Open(rf.conditions.draft.zones, function() rf:UpdateZoneButton() end)
+        end)
+        rf.zoneButton = zoneButton
+        rf:HookScript("OnHide", function() self.picker:Hide() end)
 
         local saveBtn = CreateFrame("Button", nil, rf, "UIPanelButtonTemplate")
         saveBtn:SetSize(110, 25)
@@ -657,11 +706,12 @@ function EqManagerEventDialog:ShowRuleDialog(setName)
             for name, enabled in pairs(draft.biomes or {}) do
                 if enabled then selectedBiomes[name] = true end
             end
+            local hasZones = next(draft.zones) ~= nil
             local hasBiomes = next(selectedBiomes) ~= nil
             local hasCondition = (draft.mount and draft.mount ~= "ANY")
                 or (draft.pvp and draft.pvp ~= "ANY")
                 or (draft.location and draft.location ~= "ANY")
-                or hasBiomes
+                or hasBiomes or hasZones
 
             if rf.enableCheck:GetChecked() and not hasCondition then
                 print("|cFF00FFFFEqManager|r: Select at least one condition to enable the Active While rule.")
@@ -675,6 +725,7 @@ function EqManagerEventDialog:ShowRuleDialog(setName)
                     location = draft.location or "ANY",
                     mount = draft.mount or "ANY",
                     biomes = hasBiomes and selectedBiomes or nil,
+                    zones = hasZones and draft.zones or nil,
                 }
             else
                 targetSet.activeWhile = nil
@@ -695,6 +746,7 @@ function EqManagerEventDialog:ShowRuleDialog(setName)
         cancelBtn:SetText("Cancel")
         cancelBtn:SetScript("OnClick", function() rf:Hide() end)
 
+        rf.saveBtn = saveBtn
         self.ruleFrame = rf
     end
 
@@ -704,7 +756,13 @@ function EqManagerEventDialog:ShowRuleDialog(setName)
     local rule = set.activeWhile or {}
     rf.enableCheck:SetChecked(rule.enabled or false)
     local height = rf.conditions:Load({ type = "ACTIVE_WHILE" }, rule)
-    rf:SetSize(420, height + 28)
+    self.picker:Hide()
+    rf.conditions.draft.zones = {}
+    for name, selected in pairs(rule.zones or {}) do
+        if selected then rf.conditions.draft.zones[name] = true end
+    end
+    rf:UpdateZoneButton()
+    rf:SetSize(420, height + 58)
     rf:Show()
 end
 

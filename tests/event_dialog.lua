@@ -3,10 +3,12 @@ local function noop() end
 local frame = CreateFrame
 UISpecialFrames = {}
 local searchBox
-CreateFrame = function(_, name, _, template)
+local zoneRows = {}
+CreateFrame = function(kind, name, parent, template)
     local widget = frame()
     if name then _G[name] = widget end
     if template == "SearchBoxTemplate" then searchBox = widget end
+    if kind == "Button" and parent and template == nil then table.insert(zoneRows, widget) end
     function widget:SetFrameStrata(value) self.strata = value end
     function widget:SetToplevel(value) self.topLevel = value end
     function widget:SetMovable(value) self.movable = value end
@@ -21,6 +23,9 @@ CreateFrame = function(_, name, _, template)
     function widget:SetText(text) self.caption = text end
     function widget:GetText() return self.caption end
     function widget:GetHeight() return 158 end
+    function widget:GetFontString() return self end
+    function widget:SetChecked(value) self.checked = value end
+    function widget:GetChecked() return self.checked end
     function widget:Show() self.visible = true end
     function widget:Hide()
         local shown = self.visible
@@ -33,6 +38,7 @@ end
 EqManager.Biomes = { Names = { "Desert", "Snowy" }, IsAvailable = function() return true end }
 dofile("core/EqManagerData.lua")
 local data = EqManager.Data
+local getStoredSet = data.GetSet
 data.db = { Events = {} }
 local sets = { "Travel", "Combat" }
 function data:GetSetNames() return sets end
@@ -195,6 +201,45 @@ equal(travel.activeWhile.mount, "MOUNTED", "Escape discards the draft")
 dialog:ShowRuleDialog("Travel")
 equal(ruleFrame.conditions.draft.mount, "MOUNTED", "Reopening loads the saved rule")
 
+GetRealZoneText = function() return "Durotar" end
+dialog.creatingAction = false
+dialog:ShowDialog()
+check(dialog.typeDropdown, nil, "ZONE_LEAVE")
+assert(dialog.zonePickerBtn:IsVisible(), "Leave Zone uses the zone picker")
+dialog.params.selectedSubType = "Durotar"
+dialog.applyBtn:OnClick()
+local exit = data.db.Events[5]
+equal(exit.type, "ZONE_LEAVE", "Saved Leave Zone trigger")
+equal(dialog:GetEventLabel(exit), "Leave Zone  •  Durotar", "Exit label includes the selected zone")
+
+GetRealZoneText = function() return "Durotar" end
+C_Map = { GetMapChildrenInfo = function(id)
+    if id == 947 then return {{ mapType = 3, name = "Orgrimmar" }} end
+end }
+ruleFrame.zoneButton:OnClick()
+searchBox:SetText("ORG")
+searchBox:OnTextChanged()
+local function ChooseZone(name)
+    for _, widget in ipairs(zoneRows) do
+        if widget.zoneName == name and widget:IsVisible() then widget:OnClick() return end
+    end
+    error("Zone missing from picker: " .. name)
+end
+ChooseZone("Orgrimmar")
+assert(dialog.picker:IsVisible(), "the picker stays open for multiple selections")
+searchBox:SetText("dur")
+searchBox:OnTextChanged()
+ChooseZone("Durotar")
+assert(ruleFrame.conditions.draft.zones.Orgrimmar and ruleFrame.conditions.draft.zones.Durotar)
+assert(not travel.activeWhile.zones, "a draft does not change the saved selection")
+ruleFrame.conditions.mount:Select("ANY")
+ui.frame:Hide()
+ruleFrame.saveBtn:OnClick()
+assert(not dialog.picker:IsVisible() and travel.activeWhile.enabled)
+equal(dialog:FormatRuleSummary(travel.activeWhile), "Durotar or Orgrimmar", "a zone-only rule can be saved")
+dialog:ShowRuleDialog("Travel")
+assert(ruleFrame.conditions.draft.zones.Orgrimmar)
+
 for _, popup in ipairs({ dialog, dialog.picker, ruleFrame }) do
     equal(popup.strata, "MEDIUM", "Popup shares normal window layer")
     assert(popup.topLevel and popup.mouse and popup.movable and popup.clamped)
@@ -208,3 +253,21 @@ for _, popup in ipairs({ dialog, dialog.picker, ruleFrame }) do
     popup:Hide()
     assert(not popup.moving, "Closing mid-drag stops movement")
 end
+
+data.GetSet = getStoredSet
+data.db.Sets, data.db.CurrentSet = { Travel = travel }, "Travel"
+EqManager.Bags.RefreshCache = noop
+EqManager.PaperDoll.UpdateHighlights = noop
+local renamePopup, renameTarget
+StaticPopupDialogs = {}
+StaticPopup_Show = function(key, _, _, target)
+    renamePopup, renameTarget = StaticPopupDialogs[key], target
+end
+ui:PromptRenameSet()
+local popup = { editBox = CreateFrame() }
+renamePopup.OnShow(popup, renameTarget)
+equal(popup.editBox:GetText(), "Travel", "rename prompt starts with the selected name")
+popup.editBox:SetText("Travel Gear")
+renamePopup.OnAccept(popup, renameTarget)
+equal(data.db.CurrentSet, "Travel Gear", "accepting the prompt renames the set")
+equal(data:GetSet("Travel Gear"), travel, "renaming preserves the setup")

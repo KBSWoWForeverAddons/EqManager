@@ -102,6 +102,7 @@ data.db.BaseFullSet = "Travel"
 login()
 equal(data.db.BaseFullSet, nil, "a stale reference cannot make a partial the base")
 assert(data:GetSet("Travel").isPartial)
+
 data.db.BaseFullSet = "Base"
 data:SetPartial("Base", true)
 equal(data.db.BaseFullSet, nil, "converting a base to partial clears its base designation")
@@ -109,3 +110,66 @@ data:SetPartial("Base", false)
 login()
 equal(data:GetSet("Base").isPartial, false, "intentional full set conversion survives reload")
 equal(data:GetSet("Travel").isPartial, true, "other partial sets remain untouched")
+
+local duplicate = { slots = { [13] = "item:202" }, isPartial = true,
+    activeWhile = { enabled = true, zones = { Town = true } } }
+EM_CHAR_DATA = {
+    Sets = {
+        ["Argent EPL"] = { slots = { [13] = "item:101" } },
+        ["argent epl"] = duplicate,
+        ["Argent EPL (2)"] = { slots = { [13] = "item:303" } },
+        ["Raid"] = { slots = { [13] = "item:404" } },
+        ["raid"] = { slots = { [13] = "item:505" } },
+    },
+    SetOrder = { "argent epl", "Argent EPL", "Argent EPL (2)", "Raid", "raid" },
+    CurrentSet = "argent epl",
+    BaseFullSet = "raid",
+    ActivePartialSets = { "argent epl" },
+    Events = {
+        { type = "ZONE_ENTER", actions = {
+            { setName = "Argent EPL" },
+            { setName = "argent epl", pvp = "DISABLED" },
+        } },
+        { type = "ZONE_LEAVE", actions = { "[-] argent epl" } },
+        { type = "MOUNT", setName = "argent epl" },
+    },
+}
+login()
+local renamed = "argent epl (3)"
+equal(data.db.Sets["argent epl"], nil, "old duplicate name is removed")
+equal(data:GetSet("Argent EPL").slots[13], "item:101", "keeper retains its equipment")
+equal(data:GetSet(renamed), duplicate, "renamed set retains its data and skips occupied suffix")
+equal(duplicate.slots[13], "item:202", "renamed set retains its equipment")
+assert(duplicate.isPartial and duplicate.activeWhile.zones.Town)
+equal(data.db.CurrentSet, renamed, "current selection follows renamed set")
+equal(data.db.BaseFullSet, "raid (2)", "base follows renamed full set")
+equal(data.db.ActivePartialSets[1], renamed, "active partial follows renamed set")
+equal(data:GetSetNames()[1], renamed, "renamed set keeps its list position")
+local events = data:GetEvents()
+equal(events[1].actions[1].setName, "Argent EPL", "exact keeper binding is preserved")
+equal(events[1].actions[2].setName, renamed, "equip binding follows renamed set")
+equal(events[1].actions[2].pvp, "DISABLED", "event action keeps its filter")
+equal(events[2].actions[1].setName, "[-] " .. renamed, "unequip binding follows renamed set")
+equal(events[3].actions[1].setName, renamed, "legacy binding follows renamed set")
+login()
+equal(#data:GetSetNames(), 5, "reload does not create extra sets")
+equal(data:GetSetNames()[1], renamed, "reload preserves the assigned name")
+
+events = data:GetEvents()
+events[2].actions[1].setName = "[-] ARGENT EPL (3)"
+local queued = { action = "[-] ARGENT EPL (3)", source = "Zone Change" }
+EqManager.Queue = { pendingQueue = { queued } }
+equal(data:RenameSet(renamed, "ARGENT epl (2)"), false, "rename rejects an occupied name in any case")
+equal(queued.action, "[-] ARGENT EPL (3)", "failed rename does not change the queue")
+assert(data:RenameSet(renamed, "  Eastern Plaguelands  "))
+local newName = "Eastern Plaguelands"
+equal(data:GetSet("eastern plaguelands"), duplicate, "new name resolves in any case")
+equal(data:GetSetNames()[1], newName, "renamed set keeps its list position")
+equal(data.db.ActivePartialSets[1], newName, "active partial is renamed")
+equal(events[1].actions[2].setName, newName, "equip binding follows the new name")
+equal(events[2].actions[1].setName, "[-] " .. newName, "unequip binding follows the new name despite mixed case")
+equal(queued.action, "[-] " .. newName, "queued action follows the new name")
+equal(data.db.CaseDuplicateRenames["argent epl"], newName, "original import name follows repeated renames")
+equal(data:AddEventAction(2, "[-] EASTERN PLAGUELANDS"), false, "event actions reject casing-only duplicates")
+assert(data:RenameSet("raid (2)", "RAID (2)"))
+equal(data.db.BaseFullSet, "RAID (2)", "capitalization-only rename updates the base")

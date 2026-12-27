@@ -46,6 +46,11 @@ end
 function EqManagerQueue:QueueSet(action, source)
     local isUnequip = string.sub(action, 1, 4) == "[-] "
     local targetSetName = isUnequip and string.sub(action, 5) or action
+    local canonicalName = EqManager.Data:FindSetName(targetSetName)
+    if canonicalName then
+        targetSetName = canonicalName
+        action = isUnequip and ("[-] " .. canonicalName) or canonicalName
+    end
     local set = EqManager.Data:GetSet(targetSetName)
     local cancelled = false
 
